@@ -4,46 +4,61 @@ import {
   Menu, X, Search, ShoppingBag, Instagram,
   MessageCircle, ChevronLeft, ArrowLeft,
   Sparkles, ShieldCheck, Truck, Headphones,
-  Shirt, Watch, Dumbbell, Gem, RefreshCw
+  Shirt, Watch, Dumbbell, Gem, RefreshCw,
+  LogIn, LogOut, LayoutDashboard, Plus, Pencil,
+  Trash2, Eye, EyeOff, Package, Layers, Save,
+  ArrowRight, Lock, User, XCircle
 } from 'lucide-react';
 import { supabase } from './supabase.js';
 
 const getCategoryIcon = (name = '') => {
   const value = name.toLowerCase();
-
   if (value.includes('عطر')) return Sparkles;
   if (value.includes('رياض')) return Dumbbell;
   if (value.includes('إكسسوار') || value.includes('اكسسوار')) return Watch;
   if (value.includes('ملابس') || value.includes('ألبس')) return Shirt;
-
   return Gem;
 };
 
 const isDiscountActive = (product) => {
-  if (!product.discount_active || product.discount_price == null) {
-    return false;
-  }
-
+  if (!product.discount_active || product.discount_price == null) return false;
   if (!product.discount_end) return true;
-
   return new Date(product.discount_end) >= new Date();
 };
 
-const formatPrice = (price) => {
-  return `${Number(price).toLocaleString('en-US', {
+const formatPrice = (price) =>
+  `${Number(price || 0).toLocaleString('en-US', {
     maximumFractionDigits: 2
   })} $`;
-};
 
 const getErrorMessage = (error) => {
   if (!error) return 'خطأ غير معروف';
+  return error.message || error.details || 'خطأ غير معروف';
+};
 
-  const message = error.message || error.details || error.hint || 'خطأ غير معروف';
-  const code = error.code ? ` | الرمز: ${error.code}` : '';
-  const details = error.details ? ` | التفاصيل: ${error.details}` : '';
-  const hint = error.hint ? ` | اقتراح: ${error.hint}` : '';
+const emptyCategory = {
+  name: '',
+  parent_id: '',
+  image_url: '',
+  sort_order: 0,
+  visible: true
+};
 
-  return `${message}${code}${details}${hint}`;
+const emptyProduct = {
+  category_id: '',
+  name: '',
+  description: '',
+  image_url: '',
+  price: '',
+  ask_price: false,
+  sizes: '',
+  colors: '',
+  purchase_price: '0',
+  extra_cost: '0',
+  discount_active: false,
+  discount_price: '',
+  discount_end: '',
+  visible: true
 };
 
 export default function App() {
@@ -54,16 +69,40 @@ export default function App() {
   const [categories, setCategories] = useState([]);
   const [allCategories, setAllCategories] = useState([]);
   const [products, setProducts] = useState([]);
-
   const [selectedCategory, setSelectedCategory] = useState(null);
 
   const [categoriesLoading, setCategoriesLoading] = useState(true);
   const [productsLoading, setProductsLoading] = useState(true);
-
   const [categoriesError, setCategoriesError] = useState('');
   const [productsError, setProductsError] = useState('');
-
   const [refreshing, setRefreshing] = useState(false);
+
+  // Authentication
+  const [session, setSession] = useState(null);
+  const [profile, setProfile] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [loginOpen, setLoginOpen] = useState(false);
+  const [loginEmail, setLoginEmail] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [loginError, setLoginError] = useState('');
+  const [loginLoading, setLoginLoading] = useState(false);
+
+  // Admin dashboard
+  const [dashboardOpen, setDashboardOpen] = useState(false);
+  const [adminTab, setAdminTab] = useState('products');
+  const [categoryFormOpen, setCategoryFormOpen] = useState(false);
+  const [productFormOpen, setProductFormOpen] = useState(false);
+  const [editingCategory, setEditingCategory] = useState(null);
+  const [editingProduct, setEditingProduct] = useState(null);
+  const [categoryForm, setCategoryForm] = useState(emptyCategory);
+  const [productForm, setProductForm] = useState(emptyProduct);
+  const [saving, setSaving] = useState(false);
+  const [adminMessage, setAdminMessage] = useState('');
+  const [adminError, setAdminError] = useState('');
+
+  const isOwner = profile?.role === 'owner';
+  const isStaff = profile?.active === true &&
+    ['owner', 'partner'].includes(profile?.role);
 
   const loadStoreData = async () => {
     setCategoriesLoading(true);
@@ -82,33 +121,19 @@ export default function App() {
         supabase
           .from('products')
           .select(`
-            id,
-            category_id,
-            name,
-            description,
-            image_url,
-            price,
-            ask_price,
-            sizes,
-            colors,
-            discount_active,
-            discount_price,
-            discount_end,
-            views_count,
-            cart_count,
-            created_at
+            id, category_id, name, description, image_url,
+            price, ask_price, sizes, colors, discount_active,
+            discount_price, discount_end, views_count, cart_count,
+            created_at, visible
           `)
           .eq('visible', true)
           .order('created_at', { ascending: false })
       ]);
 
       if (categoriesResult.error) {
-        console.error('VYRON categories error:', categoriesResult.error);
-
         setCategoriesError(
           `خطأ تحميل الأقسام: ${getErrorMessage(categoriesResult.error)}`
         );
-
         setCategories([]);
         setAllCategories([]);
       } else {
@@ -118,27 +143,17 @@ export default function App() {
       }
 
       if (productsResult.error) {
-        console.error('VYRON products error:', productsResult.error);
-
         setProductsError(
           `خطأ تحميل المنتجات: ${getErrorMessage(productsResult.error)}`
         );
-
         setProducts([]);
       } else {
         setProducts(productsResult.data || []);
       }
     } catch (error) {
-      console.error('VYRON connection error:', error);
-
       const message = getErrorMessage(error);
-
-      setCategoriesError(`خطأ الاتصال أثناء تحميل الأقسام: ${message}`);
-      setProductsError(`خطأ الاتصال أثناء تحميل المنتجات: ${message}`);
-
-      setCategories([]);
-      setAllCategories([]);
-      setProducts([]);
+      setCategoriesError(`خطأ الاتصال: ${message}`);
+      setProductsError(`خطأ الاتصال: ${message}`);
     } finally {
       setCategoriesLoading(false);
       setProductsLoading(false);
@@ -146,17 +161,113 @@ export default function App() {
     }
   };
 
+  const loadAdminData = async () => {
+    if (!isStaff) return;
+
+    setAdminError('');
+    const [categoryResult, productResult] = await Promise.all([
+      supabase
+        .from('categories')
+        .select('*')
+        .order('sort_order', { ascending: true }),
+      supabase
+        .from('products')
+        .select('*')
+        .order('created_at', { ascending: false })
+    ]);
+
+    if (categoryResult.error) {
+      setAdminError(`تعذر تحميل الأقسام: ${getErrorMessage(categoryResult.error)}`);
+    } else {
+      setAllCategories(categoryResult.data || []);
+      setCategories((categoryResult.data || []).filter(
+        (item) => item.visible && !item.parent_id
+      ));
+    }
+
+    if (productResult.error) {
+      setAdminError((old) =>
+        `${old ? old + ' | ' : ''}تعذر تحميل المنتجات: ${getErrorMessage(productResult.error)}`
+      );
+    } else {
+      setProducts((productResult.data || []).filter((item) => item.visible));
+    }
+  };
+
+  const loadProfile = async (currentSession) => {
+    if (!currentSession?.user) {
+      setProfile(null);
+      return;
+    }
+
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('id, full_name, role, active')
+      .eq('id', currentSession.user.id)
+      .maybeSingle();
+
+    if (error) {
+      console.error('Profile error:', error);
+      setProfile(null);
+      return;
+    }
+
+    setProfile(data || null);
+  };
+
+  useEffect(() => {
+    let mounted = true;
+
+    const initialize = async () => {
+      const { data } = await supabase.auth.getSession();
+      if (!mounted) return;
+
+      setSession(data.session);
+      await loadProfile(data.session);
+      if (mounted) setAuthLoading(false);
+    };
+
+    initialize();
+
+    const { data: listener } = supabase.auth.onAuthStateChange(
+      (_event, newSession) => {
+        setSession(newSession);
+        if (!newSession) {
+          setProfile(null);
+          setDashboardOpen(false);
+        } else {
+          setTimeout(() => {
+            loadProfile(newSession);
+          }, 0);
+        }
+      }
+    );
+
+    return () => {
+      mounted = false;
+      listener.subscription.unsubscribe();
+    };
+  }, []);
+
   useEffect(() => {
     loadStoreData();
   }, []);
 
+  useEffect(() => {
+    if (isStaff) loadAdminData();
+  }, [isStaff]);
+
+  const refreshData = async () => {
+    setRefreshing(true);
+    await loadStoreData();
+    if (isStaff) await loadAdminData();
+  };
+
   const selectedCategoryIds = useMemo(() => {
     if (!selectedCategory) return [];
-
     const childIds = allCategories
       .filter((item) => item.parent_id === selectedCategory)
       .map((item) => item.id);
-
     return [selectedCategory, ...childIds];
   }, [selectedCategory, allCategories]);
 
@@ -171,7 +282,6 @@ export default function App() {
 
     if (search.trim()) {
       const term = search.trim().toLowerCase();
-
       result = result.filter((product) =>
         (product.name || '').toLowerCase().includes(term)
       );
@@ -181,23 +291,18 @@ export default function App() {
   }, [products, selectedCategory, selectedCategoryIds, search]);
 
   const latestProducts = searchedProducts.slice(0, 8);
-
-  const offerProducts = products
-    .filter(isDiscountActive)
-    .slice(0, 8);
+  const offerProducts = products.filter(isDiscountActive).slice(0, 8);
 
   const selectedCategoryData = allCategories.find(
     (item) => item.id === selectedCategory
   );
 
   const selectedSubcategories = allCategories.filter(
-    (item) => item.parent_id === selectedCategory
+    (item) => item.parent_id === selectedCategory && item.visible
   );
 
   const scrollTo = (id) => {
-    document.getElementById(id)?.scrollIntoView({
-      behavior: 'smooth'
-    });
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
     setMenuOpen(false);
   };
 
@@ -212,44 +317,322 @@ export default function App() {
     setSearch('');
   };
 
-  const refreshData = async () => {
-    setRefreshing(true);
-    await loadStoreData();
+  const handleLogin = async (event) => {
+    event.preventDefault();
+    setLoginError('');
+    setLoginLoading(true);
+
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: loginEmail.trim(),
+      password: loginPassword
+    });
+
+    if (error) {
+      setLoginError(getErrorMessage(error));
+      setLoginLoading(false);
+      return;
+    }
+
+    const { data: userProfile, error: profileError } = await supabase
+      .from('profiles')
+      .select('id, full_name, role, active')
+      .eq('id', data.user.id)
+      .maybeSingle();
+
+    if (profileError || !userProfile) {
+      await supabase.auth.signOut();
+      setLoginError('لم يتم العثور على ملف المستخدم في النظام.');
+      setLoginLoading(false);
+      return;
+    }
+
+    if (!userProfile.active || !['owner', 'partner'].includes(userProfile.role)) {
+      await supabase.auth.signOut();
+      setLoginError('هذا الحساب غير مفعّل أو لا يملك صلاحية دخول الإدارة.');
+      setLoginLoading(false);
+      return;
+    }
+
+    setSession(data.session);
+    setProfile(userProfile);
+    setLoginOpen(false);
+    setDashboardOpen(true);
+    setLoginPassword('');
+    setLoginLoading(false);
+    await loadAdminData();
+  };
+
+  const handleLogout = async () => {
+    await supabase.auth.signOut();
+    setSession(null);
+    setProfile(null);
+    setDashboardOpen(false);
+    setLoginOpen(false);
+  };
+
+  const openNewCategory = () => {
+    setEditingCategory(null);
+    setCategoryForm({ ...emptyCategory });
+    setCategoryFormOpen(true);
+    setAdminMessage('');
+    setAdminError('');
+  };
+
+  const openEditCategory = (category) => {
+    setEditingCategory(category);
+    setCategoryForm({
+      name: category.name || '',
+      parent_id: category.parent_id || '',
+      image_url: category.image_url || '',
+      sort_order: category.sort_order ?? 0,
+      visible: category.visible ?? true
+    });
+    setCategoryFormOpen(true);
+    setAdminMessage('');
+    setAdminError('');
+  };
+
+  const saveCategory = async (event) => {
+    event.preventDefault();
+    if (!isOwner) return;
+
+    setSaving(true);
+    setAdminError('');
+    setAdminMessage('');
+
+    const payload = {
+      name: categoryForm.name.trim(),
+      parent_id: categoryForm.parent_id || null,
+      image_url: categoryForm.image_url.trim() || null,
+      sort_order: Number(categoryForm.sort_order) || 0,
+      visible: Boolean(categoryForm.visible)
+    };
+
+    if (!payload.name) {
+      setAdminError('اكتب اسم القسم أولاً.');
+      setSaving(false);
+      return;
+    }
+
+    const result = editingCategory
+      ? await supabase.from('categories').update(payload).eq('id', editingCategory.id)
+      : await supabase.from('categories').insert(payload);
+
+    if (result.error) {
+      setAdminError(`تعذر حفظ القسم: ${getErrorMessage(result.error)}`);
+    } else {
+      setAdminMessage('تم حفظ القسم بنجاح.');
+      setCategoryFormOpen(false);
+      await loadAdminData();
+      await loadStoreData();
+    }
+
+    setSaving(false);
+  };
+
+  const deleteCategory = async (category) => {
+    if (!isOwner) return;
+
+    const confirmed = window.confirm(
+      `هل تريد حذف القسم "${category.name}"؟ إذا كان مرتبطاً بمنتجات أو أقسام فرعية فقد ترفض قاعدة البيانات الحذف.`
+    );
+    if (!confirmed) return;
+
+    setAdminError('');
+    setAdminMessage('');
+
+    const { error } = await supabase
+      .from('categories')
+      .delete()
+      .eq('id', category.id);
+
+    if (error) {
+      setAdminError(`تعذر حذف القسم: ${getErrorMessage(error)}`);
+    } else {
+      setAdminMessage('تم حذف القسم.');
+      await loadAdminData();
+      await loadStoreData();
+    }
+  };
+
+  const toggleCategoryVisibility = async (category) => {
+    if (!isOwner) return;
+
+    const { error } = await supabase
+      .from('categories')
+      .update({ visible: !category.visible })
+      .eq('id', category.id);
+
+    if (error) {
+      setAdminError(getErrorMessage(error));
+    } else {
+      setAdminMessage('تم تحديث ظهور القسم.');
+      await loadAdminData();
+      await loadStoreData();
+    }
+  };
+
+  const openNewProduct = () => {
+    setEditingProduct(null);
+    setProductForm({ ...emptyProduct });
+    setProductFormOpen(true);
+    setAdminMessage('');
+    setAdminError('');
+  };
+
+  const openEditProduct = (product) => {
+    setEditingProduct(product);
+    setProductForm({
+      category_id: product.category_id || '',
+      name: product.name || '',
+      description: product.description || '',
+      image_url: product.image_url || '',
+      price: product.price ?? '',
+      ask_price: product.ask_price ?? false,
+      sizes: (product.sizes || []).join(', '),
+      colors: (product.colors || []).join(', '),
+      purchase_price: product.purchase_price ?? 0,
+      extra_cost: product.extra_cost ?? 0,
+      discount_active: product.discount_active ?? false,
+      discount_price: product.discount_price ?? '',
+      discount_end: product.discount_end
+        ? new Date(product.discount_end).toISOString().slice(0, 16)
+        : '',
+      visible: product.visible ?? true
+    });
+    setProductFormOpen(true);
+    setAdminMessage('');
+    setAdminError('');
+  };
+
+  const saveProduct = async (event) => {
+    event.preventDefault();
+    if (!isStaff) return;
+
+    setSaving(true);
+    setAdminError('');
+    setAdminMessage('');
+
+    if (!productForm.name.trim()) {
+      setAdminError('اسم المنتج مطلوب.');
+      setSaving(false);
+      return;
+    }
+
+    const parseList = (value) => value
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean);
+
+    const payload = {
+      category_id: productForm.category_id || null,
+      name: productForm.name.trim(),
+      description: productForm.description.trim(),
+      image_url: productForm.image_url.trim() || null,
+      price: productForm.ask_price || productForm.price === ''
+        ? null
+        : Number(productForm.price),
+      ask_price: Boolean(productForm.ask_price),
+      sizes: parseList(productForm.sizes),
+      colors: parseList(productForm.colors),
+      purchase_price: Number(productForm.purchase_price) || 0,
+      extra_cost: Number(productForm.extra_cost) || 0,
+      discount_active: Boolean(productForm.discount_active),
+      discount_price: productForm.discount_active && productForm.discount_price !== ''
+        ? Number(productForm.discount_price)
+        : null,
+      discount_end: productForm.discount_active && productForm.discount_end
+        ? new Date(productForm.discount_end).toISOString()
+        : null,
+      visible: Boolean(productForm.visible)
+    };
+
+    if (!productForm.ask_price && payload.price !== null &&
+        (!Number.isFinite(payload.price) || payload.price < 0)) {
+      setAdminError('أدخل سعر بيع صحيحاً.');
+      setSaving(false);
+      return;
+    }
+
+    if (payload.discount_price !== null &&
+        (!Number.isFinite(payload.discount_price) || payload.discount_price < 0)) {
+      setAdminError('أدخل سعر خصم صحيحاً.');
+      setSaving(false);
+      return;
+    }
+
+    const result = editingProduct
+      ? await supabase.from('products').update(payload).eq('id', editingProduct.id)
+      : await supabase.from('products').insert(payload);
+
+    if (result.error) {
+      setAdminError(`تعذر حفظ المنتج: ${getErrorMessage(result.error)}`);
+    } else {
+      setAdminMessage('تم حفظ المنتج بنجاح.');
+      setProductFormOpen(false);
+      await loadAdminData();
+      await loadStoreData();
+    }
+
+    setSaving(false);
+  };
+
+  const deleteProduct = async (product) => {
+    if (!isStaff) return;
+    if (!window.confirm(`هل تريد حذف المنتج "${product.name}"؟`)) return;
+
+    const { error } = await supabase
+      .from('products')
+      .delete()
+      .eq('id', product.id);
+
+    if (error) {
+      setAdminError(`تعذر حذف المنتج: ${getErrorMessage(error)}`);
+    } else {
+      setAdminMessage('تم حذف المنتج.');
+      await loadAdminData();
+      await loadStoreData();
+    }
+  };
+
+  const toggleProductVisibility = async (product) => {
+    if (!isStaff) return;
+
+    const { error } = await supabase
+      .from('products')
+      .update({ visible: !product.visible })
+      .eq('id', product.id);
+
+    if (error) {
+      setAdminError(getErrorMessage(error));
+    } else {
+      setAdminMessage('تم تحديث ظهور المنتج.');
+      await loadAdminData();
+      await loadStoreData();
+    }
   };
 
   const renderProduct = (product) => {
     const discounted = isDiscountActive(product);
-    const currentPrice = discounted
-      ? product.discount_price
-      : product.price;
+    const currentPrice = discounted ? product.discount_price : product.price;
 
     return (
       <article className="vyron-product-card" key={product.id}>
         <div className="vyron-product-image">
           {product.image_url ? (
-            <img
-              src={product.image_url}
-              alt={product.name}
-              loading="lazy"
-            />
+            <img src={product.image_url} alt={product.name} loading="lazy" />
           ) : (
             <div className="vyron-no-image">
               <ShoppingBag size={34} strokeWidth={1} />
               <span>VYRON</span>
             </div>
           )}
-
-          {discounted && (
-            <span className="vyron-discount-badge">عرض خاص</span>
-          )}
+          {discounted && <span className="vyron-discount-badge">عرض خاص</span>}
         </div>
 
         <div className="vyron-product-info">
           <h3>{product.name}</h3>
-
-          <p className="vyron-product-description">
-            {product.description || ''}
-          </p>
+          <p className="vyron-product-description">{product.description || ''}</p>
 
           <div className="vyron-product-price">
             {product.ask_price ? (
@@ -257,11 +640,8 @@ export default function App() {
             ) : (
               <>
                 {discounted && (
-                  <span className="vyron-old-price">
-                    {formatPrice(product.price)}
-                  </span>
+                  <span className="vyron-old-price">{formatPrice(product.price)}</span>
                 )}
-
                 <strong>{formatPrice(currentPrice)}</strong>
               </>
             )}
@@ -269,15 +649,13 @@ export default function App() {
 
           {product.sizes?.length > 0 && (
             <div className="vyron-product-options">
-              <span>المقاسات:</span>
-              {product.sizes.slice(0, 5).join(' - ')}
+              <span>المقاسات:</span>{product.sizes.slice(0, 5).join(' - ')}
             </div>
           )}
 
           {product.colors?.length > 0 && (
             <div className="vyron-product-options">
-              <span>الألوان:</span>
-              {product.colors.slice(0, 4).join(' - ')}
+              <span>الألوان:</span>{product.colors.slice(0, 4).join(' - ')}
             </div>
           )}
         </div>
@@ -285,230 +663,109 @@ export default function App() {
     );
   };
 
+  const adminCategories = allCategories;
+  const adminProducts = products;
+
   return (
     <div className="app" dir="rtl">
-
       <style>{`
         .vyron-status {
-          padding: 25px 15px;
-          text-align: center;
-          color: #aaa;
-          font-size: 13px;
-          background: #101010;
-          border: 1px solid rgba(255,255,255,.08);
-          margin-top: 15px;
-          overflow-wrap: anywhere;
-          line-height: 1.9;
+          padding:25px 15px;text-align:center;color:#aaa;font-size:13px;
+          background:#101010;border:1px solid rgba(255,255,255,.08);
+          margin-top:15px;overflow-wrap:anywhere;line-height:1.9
         }
-
-        .vyron-status button {
-          display: inline-flex;
-          align-items: center;
-          gap: 8px;
-          margin-top: 12px;
-          padding: 9px 16px;
-          color: #111;
-          background: var(--gold);
-          border: 0;
-          font-weight: 800;
+        .vyron-status button,.vyron-admin-btn {
+          display:inline-flex;align-items:center;justify-content:center;gap:8px;
+          margin-top:12px;padding:10px 15px;color:#111;background:var(--gold);
+          border:0;font-weight:800;cursor:pointer
         }
-
-        .vyron-subcategories {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 10px;
-          margin: -15px 0 25px;
+        .vyron-subcategories{display:flex;flex-wrap:wrap;gap:10px;margin:-15px 0 25px}
+        .vyron-subcategory{border:1px solid rgba(198,166,106,.4);color:#c6a66a;
+          background:#151515;padding:9px 15px;font-size:12px;cursor:pointer}
+        .vyron-subcategory.active,.vyron-subcategory:hover{color:#111;background:#c6a66a}
+        .vyron-clear-category{border:1px solid #555;color:#ddd;background:transparent;
+          padding:9px 15px;font-size:12px;cursor:pointer}
+        .vyron-category-card{cursor:pointer;text-align:right;color:inherit;font:inherit}
+        .vyron-category-card.selected{border-color:var(--gold)}
+        .vyron-category-image{width:100%;height:95px;object-fit:contain;margin:12px 0}
+        .vyron-products-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));
+          gap:17px;margin-top:25px}
+        .vyron-product-card{min-width:0;overflow:hidden;background:linear-gradient(145deg,#1b1b1b,#101010);
+          border:1px solid rgba(255,255,255,.09);transition:.25s}
+        .vyron-product-card:hover{border-color:var(--gold);transform:translateY(-4px)}
+        .vyron-product-image{position:relative;height:230px;background:#181818;overflow:hidden}
+        .vyron-product-image img{width:100%;height:100%;object-fit:cover;display:block}
+        .vyron-no-image{height:100%;display:flex;flex-direction:column;align-items:center;
+          justify-content:center;gap:10px;color:var(--gold);opacity:.65}
+        .vyron-no-image span{font-family:Arial,sans-serif;letter-spacing:4px;font-size:11px}
+        .vyron-discount-badge{position:absolute;top:12px;right:12px;padding:5px 9px;
+          color:#111;background:var(--gold);font-size:10px;font-weight:800}
+        .vyron-product-info{padding:15px}
+        .vyron-product-info h3{color:#eee;font-size:14px;margin-bottom:7px}
+        .vyron-product-description{color:#999;font-size:11px;line-height:1.8;min-height:38px;
+          display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+        .vyron-product-price{display:flex;align-items:center;flex-wrap:wrap;gap:9px;margin-top:13px}
+        .vyron-product-price strong,.vyron-ask-price{color:var(--gold);font-size:14px;font-weight:800}
+        .vyron-old-price{color:#777;text-decoration:line-through;font-size:11px}
+        .vyron-product-options{margin-top:9px;color:#aaa;font-size:10px;line-height:1.7}
+        .vyron-product-options span{color:var(--gold);margin-left:5px}
+        .vyron-section-action{border:1px solid #555;color:var(--gold);background:transparent;
+          padding:8px 13px;cursor:pointer;font-size:11px}
+        .vyron-admin-entry{display:flex;align-items:center;gap:7px;border:1px solid rgba(198,166,106,.5);
+          background:transparent;color:var(--gold);padding:9px 12px;cursor:pointer;font-size:12px}
+        .vyron-modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.82);z-index:9998;
+          display:flex;align-items:center;justify-content:center;padding:15px;overflow:auto}
+        .vyron-modal{width:min(520px,100%);max-height:92vh;overflow:auto;background:#151515;
+          border:1px solid rgba(198,166,106,.45);padding:24px;color:#eee}
+        .vyron-modal h2{color:var(--gold);margin:0 0 18px;font-size:21px}
+        .vyron-form{display:grid;gap:13px}
+        .vyron-form label{display:grid;gap:6px;color:#ccc;font-size:12px}
+        .vyron-form input,.vyron-form textarea,.vyron-form select{
+          width:100%;padding:11px;background:#0d0d0d;border:1px solid #444;color:#fff;
+          outline:none;border-radius:0;font:inherit
         }
-
-        .vyron-subcategory {
-          border: 1px solid rgba(198,166,106,.4);
-          color: #c6a66a;
-          background: #151515;
-          padding: 9px 15px;
-          font-size: 12px;
-          cursor: pointer;
-        }
-
-        .vyron-subcategory.active,
-        .vyron-subcategory:hover {
-          color: #111;
-          background: #c6a66a;
-        }
-
-        .vyron-clear-category {
-          border: 1px solid #555;
-          color: #ddd;
-          background: transparent;
-          padding: 9px 15px;
-          font-size: 12px;
-          cursor: pointer;
-        }
-
-        .vyron-category-card {
-          cursor: pointer;
-          text-align: right;
-          color: inherit;
-          font: inherit;
-        }
-
-        .vyron-category-card.selected {
-          border-color: var(--gold);
-        }
-
-        .vyron-category-image {
-          width: 100%;
-          height: 95px;
-          object-fit: contain;
-          margin: 12px 0;
-        }
-
-        .vyron-products-grid {
-          display: grid;
-          grid-template-columns: repeat(4, minmax(0, 1fr));
-          gap: 17px;
-          margin-top: 25px;
-        }
-
-        .vyron-product-card {
-          min-width: 0;
-          overflow: hidden;
-          background: linear-gradient(145deg, #1b1b1b, #101010);
-          border: 1px solid rgba(255,255,255,.09);
-          transition: .25s;
-        }
-
-        .vyron-product-card:hover {
-          border-color: var(--gold);
-          transform: translateY(-4px);
-        }
-
-        .vyron-product-image {
-          position: relative;
-          height: 230px;
-          background: #181818;
-          overflow: hidden;
-        }
-
-        .vyron-product-image img {
-          width: 100%;
-          height: 100%;
-          object-fit: cover;
-          display: block;
-        }
-
-        .vyron-no-image {
-          height: 100%;
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          justify-content: center;
-          gap: 10px;
-          color: var(--gold);
-          opacity: .65;
-        }
-
-        .vyron-no-image span {
-          font-family: Arial, sans-serif;
-          letter-spacing: 4px;
-          font-size: 11px;
-        }
-
-        .vyron-discount-badge {
-          position: absolute;
-          top: 12px;
-          right: 12px;
-          padding: 5px 9px;
-          color: #111;
-          background: var(--gold);
-          font-size: 10px;
-          font-weight: 800;
-        }
-
-        .vyron-product-info {
-          padding: 15px;
-        }
-
-        .vyron-product-info h3 {
-          color: #eee;
-          font-size: 14px;
-          margin-bottom: 7px;
-        }
-
-        .vyron-product-description {
-          color: #999;
-          font-size: 11px;
-          line-height: 1.8;
-          min-height: 38px;
-          display: -webkit-box;
-          -webkit-line-clamp: 2;
-          -webkit-box-orient: vertical;
-          overflow: hidden;
-        }
-
-        .vyron-product-price {
-          display: flex;
-          align-items: center;
-          flex-wrap: wrap;
-          gap: 9px;
-          margin-top: 13px;
-        }
-
-        .vyron-product-price strong,
-        .vyron-ask-price {
-          color: var(--gold);
-          font-size: 14px;
-          font-weight: 800;
-        }
-
-        .vyron-old-price {
-          color: #777;
-          text-decoration: line-through;
-          font-size: 11px;
-        }
-
-        .vyron-product-options {
-          margin-top: 9px;
-          color: #aaa;
-          font-size: 10px;
-          line-height: 1.7;
-        }
-
-        .vyron-product-options span {
-          color: var(--gold);
-          margin-left: 5px;
-        }
-
-        .vyron-section-action {
-          border: 1px solid #555;
-          color: var(--gold);
-          background: transparent;
-          padding: 8px 13px;
-          cursor: pointer;
-          font-size: 11px;
-        }
-
-        @media (max-width: 1000px) {
-          .vyron-products-grid {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-          }
-        }
-
-        @media (max-width: 700px) {
-          .vyron-product-image {
-            height: 175px;
-          }
-
-          .vyron-product-info {
-            padding: 11px;
-          }
-
-          .vyron-product-info h3 {
-            font-size: 12px;
-          }
-
-          .vyron-products-grid {
-            gap: 10px;
-          }
+        .vyron-form input:focus,.vyron-form textarea:focus,.vyron-form select:focus{border-color:var(--gold)}
+        .vyron-form textarea{min-height:75px;resize:vertical}
+        .vyron-check{display:flex!important;align-items:center;gap:9px!important}
+        .vyron-check input{width:auto}
+        .vyron-form-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:5px}
+        .vyron-secondary-btn{padding:10px 15px;border:1px solid #555;color:#ddd;background:transparent;cursor:pointer}
+        .vyron-error{padding:10px;background:#351919;color:#ffb7b7;font-size:12px;line-height:1.7}
+        .vyron-success{padding:10px;background:#17301e;color:#b7f2c2;font-size:12px}
+        .vyron-dashboard{position:fixed;inset:0;z-index:9997;background:#0c0c0c;color:#eee;
+          overflow:auto;padding:18px}
+        .vyron-dashboard-inner{max-width:1200px;margin:auto}
+        .vyron-dashboard-head{display:flex;justify-content:space-between;align-items:center;gap:12px;
+          flex-wrap:wrap;border-bottom:1px solid #333;padding-bottom:16px;margin-bottom:18px}
+        .vyron-dashboard-head h2{color:var(--gold);margin:0;font-size:22px}
+        .vyron-dashboard-head p{color:#999;font-size:12px;margin:6px 0 0}
+        .vyron-dashboard-actions{display:flex;gap:8px;flex-wrap:wrap}
+        .vyron-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px}
+        .vyron-tab{padding:10px 17px;background:#171717;color:#bbb;border:1px solid #333;cursor:pointer}
+        .vyron-tab.active{background:var(--gold);color:#111;border-color:var(--gold);font-weight:800}
+        .vyron-admin-toolbar{display:flex;justify-content:space-between;align-items:center;gap:10px;
+          flex-wrap:wrap;margin-bottom:15px}
+        .vyron-admin-toolbar h3{margin:0;color:#eee}
+        .vyron-admin-table-wrap{overflow:auto;border:1px solid #292929}
+        .vyron-admin-table{width:100%;border-collapse:collapse;min-width:650px}
+        .vyron-admin-table th,.vyron-admin-table td{padding:12px;text-align:right;border-bottom:1px solid #292929;font-size:12px}
+        .vyron-admin-table th{color:var(--gold);background:#171717}
+        .vyron-admin-table td{color:#ddd}
+        .vyron-admin-table tr:hover td{background:#151515}
+        .vyron-row-actions{display:flex;gap:6px;flex-wrap:wrap}
+        .vyron-small-action{display:inline-flex;align-items:center;gap:5px;padding:7px 9px;
+          background:#202020;border:1px solid #444;color:#ddd;cursor:pointer;font-size:11px}
+        .vyron-small-action.gold{color:var(--gold);border-color:#705c35}
+        .vyron-small-action.danger{color:#ff9999;border-color:#633}
+        .vyron-pill{display:inline-block;padding:4px 8px;font-size:10px;background:#263326;color:#a9e6ae}
+        .vyron-pill.off{background:#3a2525;color:#ffb5b5}
+        .vyron-empty-admin{padding:30px;text-align:center;color:#999;background:#151515}
+        .vyron-login-trigger{display:flex;align-items:center;gap:7px}
+        @media(max-width:1000px){.vyron-products-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+        @media(max-width:700px){
+          .vyron-product-image{height:175px}.vyron-product-info{padding:11px}
+          .vyron-product-info h3{font-size:12px}.vyron-products-grid{gap:10px}
+          .vyron-dashboard{padding:12px}.vyron-modal{padding:17px}
         }
       `}</style>
 
@@ -520,14 +777,10 @@ export default function App() {
 
       <header className="header">
         <div className="header-right">
-          <button
-            className="icon-button mobile-menu-button"
-            onClick={() => setMenuOpen(!menuOpen)}
-            aria-label="القائمة"
-          >
+          <button className="icon-button mobile-menu-button"
+            onClick={() => setMenuOpen(!menuOpen)} aria-label="القائمة">
             {menuOpen ? <X /> : <Menu />}
           </button>
-
           <a href="#home" className="brand">
             <span className="brand-name">VYRON</span>
             <span className="brand-sub">STORE</span>
@@ -543,22 +796,22 @@ export default function App() {
         </nav>
 
         <div className="header-left">
-          <button
-            className="icon-button"
-            aria-label="البحث"
-            onClick={() => setSearchOpen(!searchOpen)}
-          >
-            <Search />
+          <button className="icon-button" aria-label="البحث"
+            onClick={() => setSearchOpen(!searchOpen)}><Search /></button>
+          <button className="cart-button" onClick={() => scrollTo('cart-info')} aria-label="السلة">
+            <ShoppingBag /><span>السلة</span>
           </button>
-
-          <button
-            className="cart-button"
-            onClick={() => scrollTo('cart-info')}
-            aria-label="السلة"
-          >
-            <ShoppingBag />
-            <span>السلة</span>
-          </button>
+          {!authLoading && (
+            isStaff ? (
+              <button className="vyron-admin-entry" onClick={() => setDashboardOpen(true)}>
+                <LayoutDashboard size={16} /><span>الإدارة</span>
+              </button>
+            ) : (
+              <button className="vyron-admin-entry" onClick={() => setLoginOpen(true)}>
+                <LogIn size={16} /><span>دخول الإدارة</span>
+              </button>
+            )
+          )}
         </div>
       </header>
 
@@ -566,31 +819,14 @@ export default function App() {
         <div className="search-panel">
           <div className="search-box">
             <Search size={19} />
-
-            <input
-              autoFocus
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setSelectedCategory(null);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') scrollTo('new-arrivals');
-              }}
-              placeholder="ابحث عن اسم المنتج..."
-            />
-
-            <button
-              onClick={() => {
-                setSearch('');
-                setSearchOpen(false);
-              }}
-              aria-label="إغلاق البحث"
-            >
+            <input autoFocus value={search}
+              onChange={(e) => { setSearch(e.target.value); setSelectedCategory(null); }}
+              onKeyDown={(e) => { if (e.key === 'Enter') scrollTo('new-arrivals'); }}
+              placeholder="ابحث عن اسم المنتج..." />
+            <button onClick={() => { setSearch(''); setSearchOpen(false); }} aria-label="إغلاق البحث">
               <X size={19} />
             </button>
           </div>
-
           <p>اكتب اسم المنتج للبحث ضمن المنتجات المتاحة.</p>
         </div>
       )}
@@ -599,77 +835,31 @@ export default function App() {
         <section className="hero" id="home">
           <div className="hero-decoration hero-decoration-one"></div>
           <div className="hero-decoration hero-decoration-two"></div>
-
           <div className="hero-content">
-            <div className="hero-label">
-              <span></span>
-              VYRON MEN'S COLLECTION
-              <span></span>
-            </div>
-
-            <h1>
-              أناقتك ليست
-              <br />
-              <span>مجرد مظهر</span>
-              <br />
-              بل هويتك.
-            </h1>
-
+            <div className="hero-label"><span></span>VYRON MEN'S COLLECTION<span></span></div>
+            <h1>أناقتك ليست<br /><span>مجرد مظهر</span><br />بل هويتك.</h1>
             <p className="hero-description">
-              اكتشف عالماً من الأناقة الرجالية والتجهيزات
-              المختارة بعناية لتعبّر عن شخصيتك.
+              اكتشف عالماً من الأناقة الرجالية والتجهيزات المختارة بعناية لتعبّر عن شخصيتك.
             </p>
-
-            <button
-              className="primary-button"
-              onClick={() => scrollTo('categories')}
-            >
-              اكتشف الأقسام
-              <ArrowLeft size={18} />
+            <button className="primary-button" onClick={() => scrollTo('categories')}>
+              اكتشف الأقسام <ArrowLeft size={18} />
             </button>
-
             <div className="hero-bottom-label">
-              <span>01</span>
-              <span className="hero-line"></span>
-              <span>STYLE YOUR IDENTITY</span>
+              <span>01</span><span className="hero-line"></span><span>STYLE YOUR IDENTITY</span>
             </div>
           </div>
-
           <div className="hero-side-text">VYRON / 2026</div>
         </section>
 
         <section className="features">
-          <div className="feature">
-            <div className="feature-icon"><Truck /></div>
-            <div>
-              <strong>توصيل ومتابعة</strong>
-              <span>متابعة طلبك والتواصل معك</span>
-            </div>
-          </div>
-
-          <div className="feature">
-            <div className="feature-icon"><ShieldCheck /></div>
-            <div>
-              <strong>تجربة موثوقة</strong>
-              <span>اهتمام بتفاصيل طلبك</span>
-            </div>
-          </div>
-
-          <div className="feature">
-            <div className="feature-icon"><Headphones /></div>
-            <div>
-              <strong>خدمة العملاء</strong>
-              <span>نحن هنا لمساعدتك</span>
-            </div>
-          </div>
-
-          <div className="feature">
-            <div className="feature-icon"><Gem /></div>
-            <div>
-              <strong>اختيارات مميزة</strong>
-              <span>أناقة تليق بك</span>
-            </div>
-          </div>
+          <div className="feature"><div className="feature-icon"><Truck /></div>
+            <div><strong>توصيل ومتابعة</strong><span>متابعة طلبك والتواصل معك</span></div></div>
+          <div className="feature"><div className="feature-icon"><ShieldCheck /></div>
+            <div><strong>تجربة موثوقة</strong><span>اهتمام بتفاصيل طلبك</span></div></div>
+          <div className="feature"><div className="feature-icon"><Headphones /></div>
+            <div><strong>خدمة العملاء</strong><span>نحن هنا لمساعدتك</span></div></div>
+          <div className="feature"><div className="feature-icon"><Gem /></div>
+            <div><strong>اختيارات مميزة</strong><span>أناقة تليق بك</span></div></div>
         </section>
 
         <section className="section categories-section" id="categories">
@@ -679,90 +869,41 @@ export default function App() {
               <h2>تسوّق حسب <span>القسم</span></h2>
               <p>اختر ما يناسب أسلوبك من عالم فيرون.</p>
             </div>
-
             <span className="section-number">
               {String(categories.length).padStart(2, '0')} CATEGORIES
             </span>
           </div>
 
-          {categoriesLoading ? (
-            <div className="vyron-status">جارٍ تحميل الأقسام...</div>
-          ) : categoriesError ? (
-            <div className="vyron-status">
-              {categoriesError}
-              <br />
-              <button onClick={refreshData} disabled={refreshing}>
-                <RefreshCw size={15} />
-                إعادة المحاولة
-              </button>
+          {categoriesLoading ? <div className="vyron-status">جارٍ تحميل الأقسام...</div>
+            : categoriesError ? <div className="vyron-status">{categoriesError}
+              <br /><button onClick={refreshData} disabled={refreshing}><RefreshCw size={15} />إعادة المحاولة</button>
             </div>
-          ) : categories.length === 0 ? (
-            <div className="vyron-status">
-              لا توجد أقسام ظاهرة حالياً.
-            </div>
-          ) : (
-            <div className="categories-grid">
+            : categories.length === 0 ? <div className="vyron-status">لا توجد أقسام ظاهرة حالياً.</div>
+            : <div className="categories-grid">
               {categories.map((category, index) => {
                 const Icon = getCategoryIcon(category.name);
-
                 return (
-                  <button
-                    className={`category-card vyron-category-card ${
-                      selectedCategory === category.id ? 'selected' : ''
-                    }`}
-                    key={category.id}
-                    onClick={() => selectCategory(category.id)}
-                  >
-                    <div className="category-number">
-                      {String(index + 1).padStart(2, '0')}
-                    </div>
-
-                    {category.image_url ? (
-                      <img
-                        className="vyron-category-image"
-                        src={category.image_url}
-                        alt={category.name}
-                        loading="lazy"
-                      />
-                    ) : (
-                      <div className="category-art">
-                        <Icon size={48} strokeWidth={1} />
-                      </div>
-                    )}
-
+                  <button className={`category-card vyron-category-card ${selectedCategory === category.id ? 'selected' : ''}`}
+                    key={category.id} onClick={() => selectCategory(category.id)}>
+                    <div className="category-number">{String(index + 1).padStart(2, '0')}</div>
+                    {category.image_url
+                      ? <img className="vyron-category-image" src={category.image_url} alt={category.name} loading="lazy" />
+                      : <div className="category-art"><Icon size={48} strokeWidth={1} /></div>}
                     <div className="category-info">
-                      <div>
-                        <h3>{category.name}</h3>
-                        <p>اكتشف منتجات القسم</p>
-                      </div>
-
-                      <span className="category-arrow">
-                        <ChevronLeft size={20} />
-                      </span>
+                      <div><h3>{category.name}</h3><p>اكتشف منتجات القسم</p></div>
+                      <span className="category-arrow"><ChevronLeft size={20} /></span>
                     </div>
                   </button>
                 );
               })}
-            </div>
-          )}
+            </div>}
 
           {selectedCategory && (
             <div className="vyron-subcategories">
-              <button
-                className="vyron-clear-category"
-                onClick={clearCategory}
-              >
-                عرض كل المنتجات
-              </button>
-
+              <button className="vyron-clear-category" onClick={clearCategory}>عرض كل المنتجات</button>
               {selectedSubcategories.map((sub) => (
-                <button
-                  className={`vyron-subcategory ${
-                    selectedCategory === sub.id ? 'active' : ''
-                  }`}
-                  key={sub.id}
-                  onClick={() => setSelectedCategory(sub.id)}
-                >
+                <button className="vyron-subcategory" key={sub.id}
+                  onClick={() => { setSelectedCategory(sub.id); scrollTo('new-arrivals'); }}>
                   {sub.name}
                 </button>
               ))}
@@ -775,15 +916,10 @@ export default function App() {
             <span>THE VYRON EXPERIENCE</span>
             <h2>تفاصيل صغيرة،<br />أناقة كبيرة.</h2>
             <p>اختيارات مميزة من عالم الأناقة الرجالية.</p>
-
-            <button
-              className="outline-button"
-              onClick={() => scrollTo('new-arrivals')}
-            >
+            <button className="outline-button" onClick={() => scrollTo('new-arrivals')}>
               استكشف المتجر <ArrowLeft size={17} />
             </button>
           </div>
-
           <div className="collection-mark">V</div>
         </section>
 
@@ -791,105 +927,42 @@ export default function App() {
           <div className="section-heading">
             <div>
               <span className="section-kicker">SELECTED FOR YOU</span>
-
               <h2>
-                {selectedCategoryData
-                  ? selectedCategoryData.name
-                  : search.trim()
-                    ? 'نتائج البحث'
-                    : 'اكتشف '}
-                {!selectedCategory && !search.trim() && <span>اختياراتنا</span>}
+                {selectedCategoryData ? selectedCategoryData.name
+                  : search.trim() ? 'نتائج البحث' : <>اكتشف <span>اختياراتنا</span></>}
               </h2>
-
-              <p>
-                {search.trim()
-                  ? `نتائج البحث عن: ${search}`
-                  : 'أحدث المنتجات المختارة من متجر VYRON.'}
-              </p>
+              <p>{search.trim() ? `نتائج البحث عن: ${search}` : 'أحدث المنتجات المختارة من متجر VYRON.'}</p>
             </div>
-
-            {selectedCategory && (
-              <button
-                className="vyron-section-action"
-                onClick={clearCategory}
-              >
-                عرض الكل
-              </button>
-            )}
+            {selectedCategory && <button className="vyron-section-action" onClick={clearCategory}>عرض الكل</button>}
           </div>
 
-          {productsLoading ? (
-            <div className="vyron-status">جارٍ تحميل المنتجات...</div>
-          ) : productsError ? (
-            <div className="vyron-status">
-              {productsError}
-              <br />
-              <button onClick={refreshData} disabled={refreshing}>
-                <RefreshCw size={15} />
-                إعادة المحاولة
-              </button>
+          {productsLoading ? <div className="vyron-status">جارٍ تحميل المنتجات...</div>
+            : productsError ? <div className="vyron-status">{productsError}
+              <br /><button onClick={refreshData} disabled={refreshing}><RefreshCw size={15} />إعادة المحاولة</button>
             </div>
-          ) : latestProducts.length === 0 ? (
-            <div className="empty-products">
-              <ShoppingBag size={35} strokeWidth={1} />
-              <h3>
-                {search.trim()
-                  ? 'لم نعثر على منتجات مطابقة'
-                  : 'لا توجد منتجات حالياً'}
-              </h3>
-              <p>
-                {search.trim()
-                  ? 'تأكد من كتابة اسم المنتج بشكل صحيح.'
-                  : 'ستظهر المنتجات هنا عند إضافتها وإظهارها من لوحة الإدارة.'}
-              </p>
-
-              {(search.trim() || selectedCategory) && (
-                <button
-                  className="outline-button"
-                  onClick={clearCategory}
-                >
-                  عرض جميع المنتجات
-                </button>
-              )}
-            </div>
-          ) : (
-            <div className="vyron-products-grid">
-              {latestProducts.map(renderProduct)}
-            </div>
-          )}
+            : latestProducts.length === 0 ? (
+              <div className="empty-products">
+                <ShoppingBag size={35} strokeWidth={1} />
+                <h3>{search.trim() ? 'لم نعثر على منتجات مطابقة' : 'لا توجد منتجات حالياً'}</h3>
+                <p>{search.trim() ? 'تأكد من كتابة اسم المنتج بشكل صحيح.' : 'ستظهر المنتجات هنا عند إضافتها وإظهارها من لوحة الإدارة.'}</p>
+                {(search.trim() || selectedCategory) && <button className="outline-button" onClick={clearCategory}>عرض جميع المنتجات</button>}
+              </div>
+            ) : <div className="vyron-products-grid">{latestProducts.map(renderProduct)}</div>}
         </section>
 
         <section className="section products-section" id="offers">
           <div className="section-heading">
-            <div>
-              <span className="section-kicker">SPECIAL OFFERS</span>
+            <div><span className="section-kicker">SPECIAL OFFERS</span>
               <h2>عروض <span>VYRON</span></h2>
-              <p>المنتجات التي عليها خصومات فعالة حالياً.</p>
-            </div>
+              <p>المنتجات التي عليها خصومات فعالة حالياً.</p></div>
           </div>
-
-          {productsLoading ? (
-            <div className="vyron-status">جارٍ تحميل العروض...</div>
-          ) : productsError ? (
-            <div className="vyron-status">
-              {productsError}
-              <br />
-              <button onClick={refreshData} disabled={refreshing}>
-                <RefreshCw size={15} />
-                إعادة المحاولة
-              </button>
-            </div>
-          ) : offerProducts.length === 0 ? (
-            <div className="empty-products">
-              <Gem size={35} strokeWidth={1} />
-              <h3>لا توجد عروض حالياً</h3>
-              <p>ستظهر هنا المنتجات التي عليها خصومات فعالة.</p>
-            </div>
-          ) : (
-            <div className="vyron-products-grid">
-              {offerProducts.map(renderProduct)}
-            </div>
-          )}
+          {productsLoading ? <div className="vyron-status">جارٍ تحميل العروض...</div>
+            : productsError ? <div className="vyron-status">{productsError}</div>
+            : offerProducts.length === 0 ? (
+              <div className="empty-products"><Gem size={35} strokeWidth={1} />
+                <h3>لا توجد عروض حالياً</h3><p>ستظهر هنا المنتجات التي عليها خصومات فعالة.</p>
+              </div>
+            ) : <div className="vyron-products-grid">{offerProducts.map(renderProduct)}</div>}
         </section>
 
         <section className="newsletter">
@@ -902,29 +975,17 @@ export default function App() {
       <footer className="footer" id="footer">
         <div className="footer-main">
           <div className="footer-brand">
-            <div className="brand footer-logo">
-              <span className="brand-name">VYRON</span>
-              <span className="brand-sub">STORE</span>
-            </div>
-
+            <div className="brand footer-logo"><span className="brand-name">VYRON</span><span className="brand-sub">STORE</span></div>
             <p>متجر فيرون لتجهيزات أناقة الرجال.</p>
             <span className="footer-motto">STYLE BEGINS WITH YOU.</span>
           </div>
-
           <div className="footer-links">
-            <h4>روابط المتجر</h4>
-            <a href="#home">الرئيسية</a>
-            <a href="#categories">الأقسام</a>
-            <a href="#new-arrivals">المنتجات</a>
-            <a href="#offers">العروض</a>
+            <h4>روابط المتجر</h4><a href="#home">الرئيسية</a><a href="#categories">الأقسام</a>
+            <a href="#new-arrivals">المنتجات</a><a href="#offers">العروض</a>
           </div>
-
           <div className="footer-links" id="cart-info">
-            <h4>خدمة العملاء</h4>
-            <p>سيتم إضافة وسائل التواصل الرسمية هنا.</p>
-            <span>تابعنا قريباً</span>
+            <h4>خدمة العملاء</h4><p>سيتم إضافة وسائل التواصل الرسمية هنا.</p><span>تابعنا قريباً</span>
           </div>
-
           <div className="footer-social">
             <h4>تابع VYRON</h4>
             <div className="social-icons">
@@ -933,12 +994,271 @@ export default function App() {
             </div>
           </div>
         </div>
-
         <div className="footer-bottom">
-          <span>© 2026 VYRON STORE — جميع الحقوق محفوظة</span>
-          <span>صُنع للأناقة.</span>
+          <span>© 2026 VYRON STORE — جميع الحقوق محفوظة</span><span>صُنع للأناقة.</span>
         </div>
       </footer>
+
+      {/* Login modal */}
+      {loginOpen && (
+        <div className="vyron-modal-backdrop" onClick={() => setLoginOpen(false)}>
+          <div className="vyron-modal" onClick={(e) => e.stopPropagation()}>
+            <h2><Lock size={20} /> دخول الإدارة</h2>
+            <form className="vyron-form" onSubmit={handleLogin}>
+              {loginError && <div className="vyron-error">{loginError}</div>}
+              <label>البريد الإلكتروني
+                <input type="email" value={loginEmail} required
+                  onChange={(e) => setLoginEmail(e.target.value)} placeholder="البريد الإلكتروني" />
+              </label>
+              <label>كلمة المرور
+                <input type="password" value={loginPassword} required
+                  onChange={(e) => setLoginPassword(e.target.value)} placeholder="كلمة المرور" />
+              </label>
+              <div className="vyron-form-actions">
+                <button className="vyron-admin-btn" type="submit" disabled={loginLoading}>
+                  {loginLoading ? 'جارٍ الدخول...' : 'تسجيل الدخول'}
+                </button>
+                <button className="vyron-secondary-btn" type="button" onClick={() => setLoginOpen(false)}>إلغاء</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Admin dashboard */}
+      {dashboardOpen && isStaff && (
+        <div className="vyron-dashboard">
+          <div className="vyron-dashboard-inner">
+            <div className="vyron-dashboard-head">
+              <div>
+                <h2>VYRON STORE — لوحة الإدارة</h2>
+                <p>
+                  {profile.full_name || session?.user?.email} — {isOwner ? 'مدير المتجر' : 'شريك'}
+                </p>
+              </div>
+              <div className="vyron-dashboard-actions">
+                <button className="vyron-secondary-btn" onClick={refreshData} disabled={refreshing}>
+                  <RefreshCw size={15} /> تحديث البيانات
+                </button>
+                <button className="vyron-secondary-btn" onClick={() => setDashboardOpen(false)}>
+                  <X size={15} /> إغلاق
+                </button>
+                <button className="vyron-secondary-btn" onClick={handleLogout}>
+                  <LogOut size={15} /> تسجيل الخروج
+                </button>
+              </div>
+            </div>
+
+            <div className="vyron-tabs">
+              <button className={`vyron-tab ${adminTab === 'products' ? 'active' : ''}`}
+                onClick={() => setAdminTab('products')}><Package size={15} /> المنتجات</button>
+              {isOwner && (
+                <button className={`vyron-tab ${adminTab === 'categories' ? 'active' : ''}`}
+                  onClick={() => setAdminTab('categories')}><Layers size={15} /> الأقسام</button>
+              )}
+            </div>
+
+            {adminError && <div className="vyron-error" style={{ marginBottom: 12 }}>{adminError}</div>}
+            {adminMessage && <div className="vyron-success" style={{ marginBottom: 12 }}>{adminMessage}</div>}
+
+            {adminTab === 'categories' && isOwner && (
+              <>
+                <div className="vyron-admin-toolbar">
+                  <h3>إدارة الأقسام</h3>
+                  <button className="vyron-admin-btn" onClick={openNewCategory}><Plus size={16} /> إضافة قسم</button>
+                </div>
+                {adminCategories.length === 0 ? <div className="vyron-empty-admin">لا توجد أقسام مضافة بعد.</div> : (
+                  <div className="vyron-admin-table-wrap">
+                    <table className="vyron-admin-table">
+                      <thead><tr><th>اسم القسم</th><th>النوع</th><th>الترتيب</th><th>الحالة</th><th>الإجراءات</th></tr></thead>
+                      <tbody>
+                        {adminCategories.map((category) => (
+                          <tr key={category.id}>
+                            <td>{category.name}</td>
+                            <td>{category.parent_id ? 'فرعي' : 'رئيسي'}</td>
+                            <td>{category.sort_order}</td>
+                            <td><span className={`vyron-pill ${category.visible ? '' : 'off'}`}>{category.visible ? 'ظاهر' : 'مخفي'}</span></td>
+                            <td><div className="vyron-row-actions">
+                              <button className="vyron-small-action gold" onClick={() => openEditCategory(category)}><Pencil size={13} /> تعديل</button>
+                              <button className="vyron-small-action" onClick={() => toggleCategoryVisibility(category)}>
+                                {category.visible ? <EyeOff size={13} /> : <Eye size={13} />}
+                                {category.visible ? 'إخفاء' : 'إظهار'}
+                              </button>
+                              <button className="vyron-small-action danger" onClick={() => deleteCategory(category)}><Trash2 size={13} /> حذف</button>
+                            </div></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </>
+            )}
+
+            {adminTab === 'products' && (
+              <>
+                <div className="vyron-admin-toolbar">
+                  <h3>إدارة المنتجات</h3>
+                  <button className="vyron-admin-btn" onClick={openNewProduct}><Plus size={16} /> إضافة منتج</button>
+                </div>
+                {adminProducts.length === 0 ? <div className="vyron-empty-admin">لا توجد منتجات ظاهرة حالياً. أضف منتجاً جديداً للبدء.</div> : (
+                  <div className="vyron-admin-table-wrap">
+                    <table className="vyron-admin-table">
+                      <thead><tr><th>المنتج</th><th>السعر</th><th>القسم</th><th>الحالة</th><th>الإجراءات</th></tr></thead>
+                      <tbody>
+                        {adminProducts.map((product) => (
+                          <tr key={product.id}>
+                            <td>{product.name}</td>
+                            <td>{product.ask_price ? 'استفسار' : formatPrice(isDiscountActive(product) ? product.discount_price : product.price)}</td>
+                            <td>{allCategories.find((c) => c.id === product.category_id)?.name || '—'}</td>
+                            <td><span className={`vyron-pill ${product.visible ? '' : 'off'}`}>{product.visible ? 'ظاهر' : 'مخفي'}</span></td>
+                            <td><div className="vyron-row-actions">
+                              <button className="vyron-small-action gold" onClick={() => openEditProduct(product)}><Pencil size={13} /> تعديل</button>
+                              <button className="vyron-small-action" onClick={() => toggleProductVisibility(product)}>
+                                {product.visible ? <EyeOff size={13} /> : <Eye size={13} />}
+                                {product.visible ? 'إخفاء' : 'إظهار'}
+                              </button>
+                              <button className="vyron-small-action danger" onClick={() => deleteProduct(product)}><Trash2 size={13} /> حذف</button>
+                            </div></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Category form */}
+      {categoryFormOpen && isOwner && (
+        <div className="vyron-modal-backdrop" onClick={() => setCategoryFormOpen(false)}>
+          <div className="vyron-modal" onClick={(e) => e.stopPropagation()}>
+            <h2>{editingCategory ? 'تعديل القسم' : 'إضافة قسم جديد'}</h2>
+            <form className="vyron-form" onSubmit={saveCategory}>
+              <label>اسم القسم
+                <input value={categoryForm.name} required
+                  onChange={(e) => setCategoryForm({ ...categoryForm, name: e.target.value })} />
+              </label>
+              <label>القسم الرئيسي (اتركه فارغاً لإنشاء قسم رئيسي)
+                <select value={categoryForm.parent_id}
+                  onChange={(e) => setCategoryForm({ ...categoryForm, parent_id: e.target.value })}>
+                  <option value="">قسم رئيسي</option>
+                  {allCategories.filter((c) => !c.parent_id && c.id !== editingCategory?.id).map((c) =>
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  )}
+                </select>
+              </label>
+              <label>رابط صورة القسم
+                <input value={categoryForm.image_url}
+                  onChange={(e) => setCategoryForm({ ...categoryForm, image_url: e.target.value })}
+                  placeholder="https://..." />
+              </label>
+              <label>ترتيب العرض
+                <input type="number" value={categoryForm.sort_order}
+                  onChange={(e) => setCategoryForm({ ...categoryForm, sort_order: e.target.value })} />
+              </label>
+              <label className="vyron-check">
+                <input type="checkbox" checked={categoryForm.visible}
+                  onChange={(e) => setCategoryForm({ ...categoryForm, visible: e.target.checked })} />
+                إظهار القسم في المتجر
+              </label>
+              <div className="vyron-form-actions">
+                <button className="vyron-admin-btn" disabled={saving}><Save size={15} />{saving ? 'جارٍ الحفظ...' : 'حفظ القسم'}</button>
+                <button className="vyron-secondary-btn" type="button" onClick={() => setCategoryFormOpen(false)}>إلغاء</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Product form */}
+      {productFormOpen && isStaff && (
+        <div className="vyron-modal-backdrop" onClick={() => setProductFormOpen(false)}>
+          <div className="vyron-modal" onClick={(e) => e.stopPropagation()}>
+            <h2>{editingProduct ? 'تعديل المنتج' : 'إضافة منتج جديد'}</h2>
+            <form className="vyron-form" onSubmit={saveProduct}>
+              <label>اسم المنتج
+                <input value={productForm.name} required
+                  onChange={(e) => setProductForm({ ...productForm, name: e.target.value })} />
+              </label>
+              <label>وصف المنتج
+                <textarea value={productForm.description}
+                  onChange={(e) => setProductForm({ ...productForm, description: e.target.value })} />
+              </label>
+              <label>القسم
+                <select value={productForm.category_id}
+                  onChange={(e) => setProductForm({ ...productForm, category_id: e.target.value })}>
+                  <option value="">بدون قسم</option>
+                  {allCategories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              </label>
+              <label>رابط صورة المنتج
+                <input value={productForm.image_url}
+                  onChange={(e) => setProductForm({ ...productForm, image_url: e.target.value })}
+                  placeholder="https://..." />
+              </label>
+              <label className="vyron-check">
+                <input type="checkbox" checked={productForm.ask_price}
+                  onChange={(e) => setProductForm({ ...productForm, ask_price: e.target.checked })} />
+                السعر عند الاستفسار
+              </label>
+              {!productForm.ask_price && (
+                <label>سعر البيع بالدولار
+                  <input type="number" min="0" step="0.01" value={productForm.price}
+                    onChange={(e) => setProductForm({ ...productForm, price: e.target.value })} />
+                </label>
+              )}
+              <label>سعر الشراء (للحسابات الداخلية)
+                <input type="number" min="0" step="0.01" value={productForm.purchase_price}
+                  onChange={(e) => setProductForm({ ...productForm, purchase_price: e.target.value })} />
+              </label>
+              <label>التكلفة الإضافية
+                <input type="number" min="0" step="0.01" value={productForm.extra_cost}
+                  onChange={(e) => setProductForm({ ...productForm, extra_cost: e.target.value })} />
+              </label>
+              <label>المقاسات (افصل بينها بفاصلة)
+                <input value={productForm.sizes}
+                  onChange={(e) => setProductForm({ ...productForm, sizes: e.target.value })}
+                  placeholder="S, M, L, XL" />
+              </label>
+              <label>الألوان (افصل بينها بفاصلة)
+                <input value={productForm.colors}
+                  onChange={(e) => setProductForm({ ...productForm, colors: e.target.value })}
+                  placeholder="أسود, أبيض, رمادي" />
+              </label>
+              <label className="vyron-check">
+                <input type="checkbox" checked={productForm.discount_active}
+                  onChange={(e) => setProductForm({ ...productForm, discount_active: e.target.checked })} />
+                تفعيل الخصم
+              </label>
+              {productForm.discount_active && (
+                <>
+                  <label>سعر الخصم بالدولار
+                    <input type="number" min="0" step="0.01" value={productForm.discount_price}
+                      onChange={(e) => setProductForm({ ...productForm, discount_price: e.target.value })} />
+                  </label>
+                  <label>تاريخ انتهاء الخصم (اختياري)
+                    <input type="datetime-local" value={productForm.discount_end}
+                      onChange={(e) => setProductForm({ ...productForm, discount_end: e.target.value })} />
+                  </label>
+                </>
+              )}
+              <label className="vyron-check">
+                <input type="checkbox" checked={productForm.visible}
+                  onChange={(e) => setProductForm({ ...productForm, visible: e.target.checked })} />
+                إظهار المنتج في المتجر
+              </label>
+              <div className="vyron-form-actions">
+                <button className="vyron-admin-btn" disabled={saving}><Save size={15} />{saving ? 'جارٍ الحفظ...' : 'حفظ المنتج'}</button>
+                <button className="vyron-secondary-btn" type="button" onClick={() => setProductFormOpen(false)}>إلغاء</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
