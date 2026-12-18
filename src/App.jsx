@@ -1,23 +1,164 @@
 
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Menu, X, Search, ShoppingBag, Instagram,
   MessageCircle, ChevronLeft, ArrowLeft,
   Sparkles, ShieldCheck, Truck, Headphones,
-  Shirt, Watch, Dumbbell, Gem
+  Shirt, Watch, Dumbbell, Gem, RefreshCw
 } from 'lucide-react';
+import { supabase } from './supabase.js';
 
-const categories = [
-  { title: 'الألبسة الرجالية', subtitle: 'أناقة لكل يوم', icon: Shirt, number: '01' },
-  { title: 'العطور', subtitle: 'حضور لا يُنسى', icon: Sparkles, number: '02' },
-  { title: 'التجهيزات الرياضية', subtitle: 'أداء وأناقة', icon: Dumbbell, number: '03' },
-  { title: 'الإكسسوارات', subtitle: 'تفاصيل تصنع الفرق', icon: Watch, number: '04' },
-];
+const getCategoryIcon = (name = '') => {
+  const value = name.toLowerCase();
+
+  if (value.includes('عطر')) return Sparkles;
+  if (value.includes('رياض') || value.includes('رياض')) return Dumbbell;
+  if (value.includes('إكسسوار') || value.includes('اكسسوار')) return Watch;
+  if (value.includes('ملابس') || value.includes('ألبس')) return Shirt;
+
+  return Gem;
+};
+
+const isDiscountActive = (product) => {
+  if (!product.discount_active || product.discount_price == null) {
+    return false;
+  }
+
+  if (!product.discount_end) return true;
+
+  return new Date(product.discount_end) >= new Date();
+};
+
+const formatPrice = (price) => {
+  return `${Number(price).toLocaleString('en-US', {
+    maximumFractionDigits: 2
+  })} $`;
+};
 
 export default function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [search, setSearch] = useState('');
+
+  const [categories, setCategories] = useState([]);
+  const [allCategories, setAllCategories] = useState([]);
+  const [products, setProducts] = useState([]);
+
+  const [selectedCategory, setSelectedCategory] = useState(null);
+
+  const [categoriesLoading, setCategoriesLoading] = useState(true);
+  const [productsLoading, setProductsLoading] = useState(true);
+
+  const [categoriesError, setCategoriesError] = useState('');
+  const [productsError, setProductsError] = useState('');
+
+  const [refreshing, setRefreshing] = useState(false);
+
+  const loadStoreData = async () => {
+    setCategoriesLoading(true);
+    setProductsLoading(true);
+    setCategoriesError('');
+    setProductsError('');
+
+    const [categoriesResult, productsResult] = await Promise.all([
+      supabase
+        .from('categories')
+        .select('id, parent_id, name, image_url, sort_order, visible')
+        .eq('visible', true)
+        .order('sort_order', { ascending: true }),
+
+      supabase
+        .from('products')
+        .select(`
+          id,
+          category_id,
+          name,
+          description,
+          image_url,
+          price,
+          ask_price,
+          sizes,
+          colors,
+          discount_active,
+          discount_price,
+          discount_end,
+          views_count,
+          cart_count,
+          created_at
+        `)
+        .eq('visible', true)
+        .order('created_at', { ascending: false })
+    ]);
+
+    if (categoriesResult.error) {
+      setCategoriesError('تعذّر تحميل الأقسام. تحقق من الاتصال وحاول مجدداً.');
+      setCategories([]);
+      setAllCategories([]);
+    } else {
+      const rows = categoriesResult.data || [];
+      setAllCategories(rows);
+      setCategories(rows.filter((item) => !item.parent_id));
+    }
+
+    if (productsResult.error) {
+      setProductsError('تعذّر تحميل المنتجات. حاول تحديث الصفحة.');
+      setProducts([]);
+    } else {
+      setProducts(productsResult.data || []);
+    }
+
+    setCategoriesLoading(false);
+    setProductsLoading(false);
+    setRefreshing(false);
+  };
+
+  useEffect(() => {
+    loadStoreData();
+  }, []);
+
+  const selectedCategoryIds = useMemo(() => {
+    if (!selectedCategory) return [];
+
+    const childIds = allCategories
+      .filter((item) => item.parent_id === selectedCategory)
+      .map((item) => item.id);
+
+    return [selectedCategory, ...childIds];
+  }, [selectedCategory, allCategories]);
+
+  const searchedProducts = useMemo(() => {
+    let result = [...products];
+
+    if (selectedCategory) {
+      result = result.filter((product) =>
+        selectedCategoryIds.includes(product.category_id)
+      );
+    }
+
+    if (search.trim()) {
+      const term = search.trim().toLowerCase();
+
+      result = result.filter((product) =>
+        (product.name || '').toLowerCase().includes(term)
+      );
+    }
+
+    return result;
+  }, [products, selectedCategory, selectedCategoryIds, search]);
+
+  const latestProducts = searchedProducts.slice(0, 8);
+
+  const offerProducts = products
+    .filter(isDiscountActive)
+    .slice(0, 8);
+
+  const selectedCategoryData = categories.find(
+    (item) => item.id === selectedCategory
+  );
+
+  const selectedSubcategories = allCategories.filter(
+    (item) => item.parent_id === selectedCategory
+  );
 
   const scrollTo = (id) => {
     document.getElementById(id)?.scrollIntoView({
@@ -26,14 +167,318 @@ export default function App() {
     setMenuOpen(false);
   };
 
+  const selectCategory = (id) => {
+    setSelectedCategory(id);
+    setSearch('');
+    scrollTo('new-arrivals');
+  };
+
+  const clearCategory = () => {
+    setSelectedCategory(null);
+    setSearch('');
+  };
+
+  const refreshData = async () => {
+    setRefreshing(true);
+    await loadStoreData();
+  };
+
+  const renderProduct = (product) => {
+    const discounted = isDiscountActive(product);
+    const currentPrice = discounted
+      ? product.discount_price
+      : product.price;
+
+    return (
+      <article className="vyron-product-card" key={product.id}>
+        <div className="vyron-product-image">
+          {product.image_url ? (
+            <img
+              src={product.image_url}
+              alt={product.name}
+              loading="lazy"
+            />
+          ) : (
+            <div className="vyron-no-image">
+              <ShoppingBag size={34} strokeWidth={1} />
+              <span>VYRON</span>
+            </div>
+          )}
+
+          {discounted && (
+            <span className="vyron-discount-badge">عرض خاص</span>
+          )}
+        </div>
+
+        <div className="vyron-product-info">
+          <h3>{product.name}</h3>
+
+          <p className="vyron-product-description">
+            {product.description || ''}
+          </p>
+
+          <div className="vyron-product-price">
+            {product.ask_price ? (
+              <span className="vyron-ask-price">استفسر عن السعر</span>
+            ) : (
+              <>
+                {discounted && (
+                  <span className="vyron-old-price">
+                    {formatPrice(product.price)}
+                  </span>
+                )}
+
+                <strong>{formatPrice(currentPrice)}</strong>
+              </>
+            )}
+          </div>
+
+          {product.sizes?.length > 0 && (
+            <div className="vyron-product-options">
+              <span>المقاسات:</span>
+              {product.sizes.slice(0, 5).join(' - ')}
+            </div>
+          )}
+
+          {product.colors?.length > 0 && (
+            <div className="vyron-product-options">
+              <span>الألوان:</span>
+              {product.colors.slice(0, 4).join(' - ')}
+            </div>
+          )}
+        </div>
+      </article>
+    );
+  };
+
   return (
     <div className="app" dir="rtl">
 
+      <style>{`
+        .vyron-status {
+          padding: 25px 15px;
+          text-align: center;
+          color: #aaa;
+          font-size: 13px;
+          background: #101010;
+          border: 1px solid rgba(255,255,255,.08);
+          margin-top: 15px;
+        }
+
+        .vyron-status button {
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+          margin-top: 12px;
+          padding: 9px 16px;
+          color: #111;
+          background: var(--gold);
+          border: 0;
+          font-weight: 800;
+        }
+
+        .vyron-subcategories {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 10px;
+          margin: -15px 0 25px;
+        }
+
+        .vyron-subcategory {
+          border: 1px solid rgba(198,166,106,.4);
+          color: #c6a66a;
+          background: #151515;
+          padding: 9px 15px;
+          font-size: 12px;
+          cursor: pointer;
+        }
+
+        .vyron-subcategory.active,
+        .vyron-subcategory:hover {
+          color: #111;
+          background: #c6a66a;
+        }
+
+        .vyron-clear-category {
+          border: 1px solid #555;
+          color: #ddd;
+          background: transparent;
+          padding: 9px 15px;
+          font-size: 12px;
+          cursor: pointer;
+        }
+
+        .vyron-category-card {
+          cursor: pointer;
+          text-align: right;
+          color: inherit;
+          font: inherit;
+        }
+
+        .vyron-category-card.selected {
+          border-color: var(--gold);
+        }
+
+        .vyron-category-image {
+          width: 100%;
+          height: 95px;
+          object-fit: contain;
+          margin: 12px 0;
+        }
+
+        .vyron-products-grid {
+          display: grid;
+          grid-template-columns: repeat(4, minmax(0, 1fr));
+          gap: 17px;
+          margin-top: 25px;
+        }
+
+        .vyron-product-card {
+          min-width: 0;
+          overflow: hidden;
+          background: linear-gradient(145deg, #1b1b1b, #101010);
+          border: 1px solid rgba(255,255,255,.09);
+          transition: .25s;
+        }
+
+        .vyron-product-card:hover {
+          border-color: var(--gold);
+          transform: translateY(-4px);
+        }
+
+        .vyron-product-image {
+          position: relative;
+          height: 230px;
+          background: #181818;
+          overflow: hidden;
+        }
+
+        .vyron-product-image img {
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+          display: block;
+        }
+
+        .vyron-no-image {
+          height: 100%;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          gap: 10px;
+          color: var(--gold);
+          opacity: .65;
+        }
+
+        .vyron-no-image span {
+          font-family: Arial, sans-serif;
+          letter-spacing: 4px;
+          font-size: 11px;
+        }
+
+        .vyron-discount-badge {
+          position: absolute;
+          top: 12px;
+          right: 12px;
+          padding: 5px 9px;
+          color: #111;
+          background: var(--gold);
+          font-size: 10px;
+          font-weight: 800;
+        }
+
+        .vyron-product-info {
+          padding: 15px;
+        }
+
+        .vyron-product-info h3 {
+          color: #eee;
+          font-size: 14px;
+          margin-bottom: 7px;
+        }
+
+        .vyron-product-description {
+          color: #999;
+          font-size: 11px;
+          line-height: 1.8;
+          min-height: 38px;
+          display: -webkit-box;
+          -webkit-line-clamp: 2;
+          -webkit-box-orient: vertical;
+          overflow: hidden;
+        }
+
+        .vyron-product-price {
+          display: flex;
+          align-items: center;
+          flex-wrap: wrap;
+          gap: 9px;
+          margin-top: 13px;
+        }
+
+        .vyron-product-price strong,
+        .vyron-ask-price {
+          color: var(--gold);
+          font-size: 14px;
+          font-weight: 800;
+        }
+
+        .vyron-old-price {
+          color: #777;
+          text-decoration: line-through;
+          font-size: 11px;
+        }
+
+        .vyron-product-options {
+          margin-top: 9px;
+          color: #aaa;
+          font-size: 10px;
+          line-height: 1.7;
+        }
+
+        .vyron-product-options span {
+          color: var(--gold);
+          margin-left: 5px;
+        }
+
+        .vyron-section-action {
+          border: 1px solid #555;
+          color: var(--gold);
+          background: transparent;
+          padding: 8px 13px;
+          cursor: pointer;
+          font-size: 11px;
+        }
+
+        @media (max-width: 1000px) {
+          .vyron-products-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+          }
+        }
+
+        @media (max-width: 700px) {
+          .vyron-product-image {
+            height: 175px;
+          }
+
+          .vyron-product-info {
+            padding: 11px;
+          }
+
+          .vyron-product-info h3 {
+            font-size: 12px;
+          }
+
+          .vyron-products-grid {
+            gap: 10px;
+          }
+        }
+      `}</style>
+
       <div className="top-strip">
         <span>VYRON STORE</span>
-        <span className="top-message">
-          اكتشف أناقتك بأسلوب مختلف
-        </span>
+        <span className="top-message">اكتشف أناقتك بأسلوب مختلف</span>
         <span className="top-en">STYLE BEGINS HERE</span>
       </div>
 
@@ -69,6 +514,7 @@ export default function App() {
           >
             <Search />
           </button>
+
           <button
             className="cart-button"
             onClick={() => scrollTo('cart-info')}
@@ -84,12 +530,20 @@ export default function App() {
         <div className="search-panel">
           <div className="search-box">
             <Search size={19} />
+
             <input
               autoFocus
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="ابحث عن منتج أو علامة تجارية..."
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setSelectedCategory(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') scrollTo('new-arrivals');
+              }}
+              placeholder="ابحث عن اسم المنتج..."
             />
+
             <button
               onClick={() => {
                 setSearch('');
@@ -100,7 +554,8 @@ export default function App() {
               <X size={19} />
             </button>
           </div>
-          <p>سيتم تفعيل البحث وربطه بالمنتجات في المرحلة القادمة.</p>
+
+          <p>اكتب اسم المنتج للبحث ضمن المنتجات المتاحة.</p>
         </div>
       )}
 
@@ -188,69 +643,206 @@ export default function App() {
               <h2>تسوّق حسب <span>القسم</span></h2>
               <p>اختر ما يناسب أسلوبك من عالم فيرون.</p>
             </div>
-            <span className="section-number">01 / 04</span>
+
+            <span className="section-number">
+              {String(categories.length).padStart(2, '0')} CATEGORIES
+            </span>
           </div>
 
-          <div className="categories-grid">
-            {categories.map((category) => {
-              const Icon = category.icon;
-              return (
-                <article className="category-card" key={category.number}>
-                  <div className="category-number">{category.number}</div>
-                  <div className="category-art">
-                    <Icon size={48} strokeWidth={1} />
-                  </div>
-                  <div className="category-info">
-                    <div>
-                      <h3>{category.title}</h3>
-                      <p>{category.subtitle}</p>
+          {categoriesLoading ? (
+            <div className="vyron-status">جارٍ تحميل الأقسام...</div>
+          ) : categoriesError ? (
+            <div className="vyron-status">
+              {categoriesError}
+              <br />
+              <button onClick={refreshData} disabled={refreshing}>
+                <RefreshCw size={15} />
+                إعادة المحاولة
+              </button>
+            </div>
+          ) : categories.length === 0 ? (
+            <div className="vyron-status">
+              لا توجد أقسام ظاهرة حالياً.
+            </div>
+          ) : (
+            <div className="categories-grid">
+              {categories.map((category, index) => {
+                const Icon = getCategoryIcon(category.name);
+
+                return (
+                  <button
+                    className={`category-card vyron-category-card ${
+                      selectedCategory === category.id ? 'selected' : ''
+                    }`}
+                    key={category.id}
+                    onClick={() => selectCategory(category.id)}
+                  >
+                    <div className="category-number">
+                      {String(index + 1).padStart(2, '0')}
                     </div>
-                    <span className="category-arrow">
-                      <ChevronLeft size={20} />
-                    </span>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-          <p className="data-note">
-            الأقسام الظاهرة هنا تصميم تمهيدي، وسيتم استبدالها بالأقسام
-            الفعلية التي يديرها المدير من قاعدة البيانات.
-          </p>
+
+                    {category.image_url ? (
+                      <img
+                        className="vyron-category-image"
+                        src={category.image_url}
+                        alt={category.name}
+                        loading="lazy"
+                      />
+                    ) : (
+                      <div className="category-art">
+                        <Icon size={48} strokeWidth={1} />
+                      </div>
+                    )}
+
+                    <div className="category-info">
+                      <div>
+                        <h3>{category.name}</h3>
+                        <p>اكتشف منتجات القسم</p>
+                      </div>
+
+                      <span className="category-arrow">
+                        <ChevronLeft size={20} />
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {selectedCategory && (
+            <div className="vyron-subcategories">
+              <button
+                className="vyron-clear-category"
+                onClick={clearCategory}
+              >
+                عرض كل المنتجات
+              </button>
+
+              {selectedSubcategories.map((sub) => (
+                <button
+                  className="vyron-subcategory"
+                  key={sub.id}
+                  onClick={() => setSelectedCategory(sub.id)}
+                >
+                  {sub.name}
+                </button>
+              ))}
+            </div>
+          )}
         </section>
 
-        <section className="collection-banner" id="new-arrivals">
+        <section className="collection-banner">
           <div className="collection-content">
             <span>THE VYRON EXPERIENCE</span>
             <h2>تفاصيل صغيرة،<br />أناقة كبيرة.</h2>
-            <p>قريباً ستجد هنا أحدث اختياراتنا ومنتجاتنا.</p>
+            <p>اختيارات مميزة من عالم الأناقة الرجالية.</p>
+
             <button
               className="outline-button"
-              onClick={() => scrollTo('categories')}
+              onClick={() => scrollTo('new-arrivals')}
             >
               استكشف المتجر <ArrowLeft size={17} />
             </button>
           </div>
+
           <div className="collection-mark">V</div>
+        </section>
+
+        <section className="section products-section" id="new-arrivals">
+          <div className="section-heading">
+            <div>
+              <span className="section-kicker">SELECTED FOR YOU</span>
+
+              <h2>
+                {selectedCategoryData
+                  ? selectedCategoryData.name
+                  : search.trim()
+                    ? 'نتائج البحث'
+                    : 'اكتشف '}
+                {!selectedCategory && !search.trim() && <span>اختياراتنا</span>}
+              </h2>
+
+              <p>
+                {search.trim()
+                  ? `نتائج البحث عن: ${search}`
+                  : 'أحدث المنتجات المختارة من متجر VYRON.'}
+              </p>
+            </div>
+
+            {selectedCategory && (
+              <button
+                className="vyron-section-action"
+                onClick={clearCategory}
+              >
+                عرض الكل
+              </button>
+            )}
+          </div>
+
+          {productsLoading ? (
+            <div className="vyron-status">جارٍ تحميل المنتجات...</div>
+          ) : productsError ? (
+            <div className="vyron-status">
+              {productsError}
+              <br />
+              <button onClick={refreshData} disabled={refreshing}>
+                <RefreshCw size={15} />
+                إعادة المحاولة
+              </button>
+            </div>
+          ) : latestProducts.length === 0 ? (
+            <div className="empty-products">
+              <ShoppingBag size={35} strokeWidth={1} />
+              <h3>
+                {search.trim()
+                  ? 'لم نعثر على منتجات مطابقة'
+                  : 'لا توجد منتجات حالياً'}
+              </h3>
+              <p>
+                {search.trim()
+                  ? 'تأكد من كتابة اسم المنتج بشكل صحيح.'
+                  : 'ستظهر المنتجات هنا عند إضافتها وإظهارها من لوحة الإدارة.'}
+              </p>
+
+              {(search.trim() || selectedCategory) && (
+                <button
+                  className="outline-button"
+                  onClick={clearCategory}
+                >
+                  عرض جميع المنتجات
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="vyron-products-grid">
+              {latestProducts.map(renderProduct)}
+            </div>
+          )}
         </section>
 
         <section className="section products-section" id="offers">
           <div className="section-heading">
             <div>
-              <span className="section-kicker">SELECTED FOR YOU</span>
-              <h2>اكتشف <span>اختياراتنا</span></h2>
-              <p>سيتم عرض أحدث المنتجات والعروض الحقيقية هنا.</p>
+              <span className="section-kicker">SPECIAL OFFERS</span>
+              <h2>عروض <span>VYRON</span></h2>
+              <p>المنتجات التي عليها خصومات فعالة حالياً.</p>
             </div>
           </div>
 
-          <div className="empty-products">
-            <ShoppingBag size={35} strokeWidth={1} />
-            <h3>قريباً في VYRON</h3>
-            <p>
-              نجهّز لك تجربة تسوق متكاملة.
-              ستظهر المنتجات عند ربط المتجر بقاعدة البيانات.
-            </p>
-          </div>
+          {productsLoading ? (
+            <div className="vyron-status">جارٍ تحميل العروض...</div>
+          ) : offerProducts.length === 0 ? (
+            <div className="empty-products">
+              <Gem size={35} strokeWidth={1} />
+              <h3>لا توجد عروض حالياً</h3>
+              <p>ستظهر هنا المنتجات التي عليها خصومات فعالة.</p>
+            </div>
+          ) : (
+            <div className="vyron-products-grid">
+              {offerProducts.map(renderProduct)}
+            </div>
+          )}
         </section>
 
         <section className="newsletter">
@@ -267,6 +859,7 @@ export default function App() {
               <span className="brand-name">VYRON</span>
               <span className="brand-sub">STORE</span>
             </div>
+
             <p>متجر فيرون لتجهيزات أناقة الرجال.</p>
             <span className="footer-motto">STYLE BEGINS WITH YOU.</span>
           </div>
@@ -299,7 +892,6 @@ export default function App() {
           <span>صُنع للأناقة.</span>
         </div>
       </footer>
-
     </div>
   );
 }
