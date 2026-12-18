@@ -1,15 +1,15 @@
-
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Menu, X, Search, ShoppingBag, Instagram,
-  MessageCircle, ChevronLeft, ArrowLeft,
-  Sparkles, ShieldCheck, Truck, Headphones,
-  Shirt, Watch, Dumbbell, Gem, RefreshCw,
-  LogIn, LogOut, LayoutDashboard, Plus, Pencil,
-  Trash2, Eye, EyeOff, Package, Layers, Save,
-  ArrowRight, Lock, User, XCircle
+  Menu, X, Search, ShoppingBag, Instagram, MessageCircle,
+  ChevronLeft, ArrowLeft, Sparkles, ShieldCheck, Truck,
+  Headphones, Shirt, Watch, Dumbbell, Gem, RefreshCw,
+  LogIn, LogOut, LayoutDashboard, Plus, Pencil, Trash2,
+  Eye, EyeOff, Package, Layers, Save, Lock, Upload,
+  Image as ImageIcon
 } from 'lucide-react';
 import { supabase } from './supabase.js';
+
+const BUCKET = 'vyron-images';
 
 const getCategoryIcon = (name = '') => {
   const value = name.toLowerCase();
@@ -31,10 +31,8 @@ const formatPrice = (price) =>
     maximumFractionDigits: 2
   })} $`;
 
-const getErrorMessage = (error) => {
-  if (!error) return 'خطأ غير معروف';
-  return error.message || error.details || 'خطأ غير معروف';
-};
+const getErrorMessage = (error) =>
+  error?.message || error?.details || 'خطأ غير معروف';
 
 const emptyCategory = {
   name: '',
@@ -61,6 +59,17 @@ const emptyProduct = {
   visible: true
 };
 
+const emptyBanner = {
+  title: '',
+  description: '',
+  image_url: '',
+  button_text: '',
+  target_type: 'none',
+  target_id: '',
+  sort_order: 0,
+  visible: true
+};
+
 export default function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -69,7 +78,11 @@ export default function App() {
   const [categories, setCategories] = useState([]);
   const [allCategories, setAllCategories] = useState([]);
   const [products, setProducts] = useState([]);
+  const [adminProducts, setAdminProducts] = useState([]);
   const [selectedCategory, setSelectedCategory] = useState(null);
+
+  const [banners, setBanners] = useState([]);
+  const [adminBanners, setAdminBanners] = useState([]);
 
   const [categoriesLoading, setCategoriesLoading] = useState(true);
   const [productsLoading, setProductsLoading] = useState(true);
@@ -77,7 +90,6 @@ export default function App() {
   const [productsError, setProductsError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
 
-  // Authentication
   const [session, setSession] = useState(null);
   const [profile, setProfile] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -87,22 +99,92 @@ export default function App() {
   const [loginError, setLoginError] = useState('');
   const [loginLoading, setLoginLoading] = useState(false);
 
-  // Admin dashboard
   const [dashboardOpen, setDashboardOpen] = useState(false);
   const [adminTab, setAdminTab] = useState('products');
+
   const [categoryFormOpen, setCategoryFormOpen] = useState(false);
   const [productFormOpen, setProductFormOpen] = useState(false);
+  const [bannerFormOpen, setBannerFormOpen] = useState(false);
+
   const [editingCategory, setEditingCategory] = useState(null);
   const [editingProduct, setEditingProduct] = useState(null);
+  const [editingBanner, setEditingBanner] = useState(null);
+
   const [categoryForm, setCategoryForm] = useState(emptyCategory);
   const [productForm, setProductForm] = useState(emptyProduct);
+  const [bannerForm, setBannerForm] = useState(emptyBanner);
+
   const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [adminMessage, setAdminMessage] = useState('');
   const [adminError, setAdminError] = useState('');
 
   const isOwner = profile?.role === 'owner';
   const isStaff = profile?.active === true &&
     ['owner', 'partner'].includes(profile?.role);
+
+  // رفع الصور إلى Supabase Storage
+  const uploadImage = async (file, folder) => {
+    if (!isOwner) throw new Error('رفع الصور متاح للمدير فقط.');
+    if (!file) return null;
+
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+    if (!allowedTypes.includes(file.type)) {
+      throw new Error('الصيغ المسموحة: JPG وPNG وWebP فقط.');
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      throw new Error('حجم الصورة يجب ألا يتجاوز 5 ميغابايت.');
+    }
+
+    const extension = file.name.split('.').pop()?.toLowerCase() || 'jpg';
+    const filePath = `${folder}/${Date.now()}-${crypto.randomUUID()}.${extension}`;
+
+    const { error } = await supabase.storage
+      .from(BUCKET)
+      .upload(filePath, file, {
+        cacheControl: '3600',
+        upsert: false,
+        contentType: file.type
+      });
+
+    if (error) throw error;
+
+    const { data } = supabase.storage
+      .from(BUCKET)
+      .getPublicUrl(filePath);
+
+    if (!data?.publicUrl) {
+      throw new Error('تم رفع الصورة لكن تعذر الحصول على رابطها.');
+    }
+
+    return data.publicUrl;
+  };
+
+  const handleImageChange = async (event, setter, field, folder) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    if (!isOwner) {
+      setAdminError('رفع الصور متاح للمدير فقط.');
+      return;
+    }
+
+    setUploading(true);
+    setAdminError('');
+    setAdminMessage('');
+
+    try {
+      const url = await uploadImage(file, folder);
+      setter((old) => ({ ...old, [field]: url }));
+      setAdminMessage('تم رفع الصورة بنجاح. اضغط حفظ لتثبيتها.');
+    } catch (error) {
+      setAdminError(`تعذر رفع الصورة: ${getErrorMessage(error)}`);
+    } finally {
+      setUploading(false);
+    }
+  };
 
   const loadStoreData = async () => {
     setCategoriesLoading(true);
@@ -111,44 +193,48 @@ export default function App() {
     setProductsError('');
 
     try {
-      const [categoriesResult, productsResult] = await Promise.all([
-        supabase
-          .from('categories')
-          .select('id, parent_id, name, image_url, sort_order, visible')
+      const [categoryResult, productResult, bannerResult] = await Promise.all([
+        supabase.from('categories')
+          .select('id,parent_id,name,image_url,sort_order,visible')
           .eq('visible', true)
           .order('sort_order', { ascending: true }),
 
-        supabase
-          .from('products')
+        supabase.from('products')
           .select(`
-            id, category_id, name, description, image_url,
-            price, ask_price, sizes, colors, discount_active,
-            discount_price, discount_end, views_count, cart_count,
-            created_at, visible
+            id,category_id,name,description,image_url,
+            price,ask_price,sizes,colors,discount_active,
+            discount_price,discount_end,views_count,cart_count,
+            created_at,visible
           `)
           .eq('visible', true)
-          .order('created_at', { ascending: false })
+          .order('created_at', { ascending: false }),
+
+        supabase.from('banners')
+          .select('*')
+          .eq('visible', true)
+          .order('sort_order', { ascending: true })
       ]);
 
-      if (categoriesResult.error) {
-        setCategoriesError(
-          `خطأ تحميل الأقسام: ${getErrorMessage(categoriesResult.error)}`
-        );
+      if (categoryResult.error) {
+        setCategoriesError(`خطأ تحميل الأقسام: ${getErrorMessage(categoryResult.error)}`);
         setCategories([]);
-        setAllCategories([]);
       } else {
-        const rows = categoriesResult.data || [];
-        setAllCategories(rows);
+        const rows = categoryResult.data || [];
         setCategories(rows.filter((item) => !item.parent_id));
       }
 
-      if (productsResult.error) {
-        setProductsError(
-          `خطأ تحميل المنتجات: ${getErrorMessage(productsResult.error)}`
-        );
+      if (productResult.error) {
+        setProductsError(`خطأ تحميل المنتجات: ${getErrorMessage(productResult.error)}`);
         setProducts([]);
       } else {
-        setProducts(productsResult.data || []);
+        setProducts(productResult.data || []);
+      }
+
+      if (!bannerResult.error) {
+        setBanners(bannerResult.data || []);
+      } else {
+        console.error('Banners loading error:', bannerResult.error);
+        setBanners([]);
       }
     } catch (error) {
       const message = getErrorMessage(error);
@@ -165,24 +251,25 @@ export default function App() {
     if (!isStaff) return;
 
     setAdminError('');
-    const [categoryResult, productResult] = await Promise.all([
-      supabase
-        .from('categories')
+
+    const [categoryResult, productResult, bannerResult] = await Promise.all([
+      supabase.from('categories')
         .select('*')
         .order('sort_order', { ascending: true }),
-      supabase
-        .from('products')
+
+      supabase.from('products')
         .select('*')
-        .order('created_at', { ascending: false })
+        .order('created_at', { ascending: false }),
+
+      isOwner
+        ? supabase.from('banners').select('*').order('sort_order', { ascending: true })
+        : Promise.resolve({ data: [], error: null })
     ]);
 
     if (categoryResult.error) {
       setAdminError(`تعذر تحميل الأقسام: ${getErrorMessage(categoryResult.error)}`);
     } else {
       setAllCategories(categoryResult.data || []);
-      setCategories((categoryResult.data || []).filter(
-        (item) => item.visible && !item.parent_id
-      ));
     }
 
     if (productResult.error) {
@@ -190,7 +277,16 @@ export default function App() {
         `${old ? old + ' | ' : ''}تعذر تحميل المنتجات: ${getErrorMessage(productResult.error)}`
       );
     } else {
-      setProducts((productResult.data || []).filter((item) => item.visible));
+      // الإدارة تحتفظ بالمنتجات الظاهرة والمخفية معاً
+      setAdminProducts(productResult.data || []);
+    }
+
+    if (bannerResult.error) {
+      setAdminError((old) =>
+        `${old ? old + ' | ' : ''}تعذر تحميل البنرات: ${getErrorMessage(bannerResult.error)}`
+      );
+    } else {
+      setAdminBanners(bannerResult.data || []);
     }
   };
 
@@ -202,7 +298,7 @@ export default function App() {
 
     const { data, error } = await supabase
       .from('profiles')
-      .select('id, full_name, role, active')
+      .select('id,full_name,role,active')
       .eq('id', currentSession.user.id)
       .maybeSingle();
 
@@ -232,13 +328,12 @@ export default function App() {
     const { data: listener } = supabase.auth.onAuthStateChange(
       (_event, newSession) => {
         setSession(newSession);
+
         if (!newSession) {
           setProfile(null);
           setDashboardOpen(false);
         } else {
-          setTimeout(() => {
-            loadProfile(newSession);
-          }, 0);
+          setTimeout(() => loadProfile(newSession), 0);
         }
       }
     );
@@ -266,7 +361,7 @@ export default function App() {
   const selectedCategoryIds = useMemo(() => {
     if (!selectedCategory) return [];
     const childIds = allCategories
-      .filter((item) => item.parent_id === selectedCategory)
+      .filter((item) => item.parent_id === selectedCategory && item.visible)
       .map((item) => item.id);
     return [selectedCategory, ...childIds];
   }, [selectedCategory, allCategories]);
@@ -335,7 +430,7 @@ export default function App() {
 
     const { data: userProfile, error: profileError } = await supabase
       .from('profiles')
-      .select('id, full_name, role, active')
+      .select('id,full_name,role,active')
       .eq('id', data.user.id)
       .maybeSingle();
 
@@ -370,6 +465,7 @@ export default function App() {
     setLoginOpen(false);
   };
 
+  // الأقسام
   const openNewCategory = () => {
     setEditingCategory(null);
     setCategoryForm({ ...emptyCategory });
@@ -433,18 +529,10 @@ export default function App() {
   const deleteCategory = async (category) => {
     if (!isOwner) return;
 
-    const confirmed = window.confirm(
-      `هل تريد حذف القسم "${category.name}"؟ إذا كان مرتبطاً بمنتجات أو أقسام فرعية فقد ترفض قاعدة البيانات الحذف.`
-    );
-    if (!confirmed) return;
+    if (!window.confirm(`هل تريد حذف القسم "${category.name}"؟`)) return;
 
-    setAdminError('');
-    setAdminMessage('');
-
-    const { error } = await supabase
-      .from('categories')
-      .delete()
-      .eq('id', category.id);
+    const { error } = await supabase.from('categories')
+      .delete().eq('id', category.id);
 
     if (error) {
       setAdminError(`تعذر حذف القسم: ${getErrorMessage(error)}`);
@@ -458,10 +546,8 @@ export default function App() {
   const toggleCategoryVisibility = async (category) => {
     if (!isOwner) return;
 
-    const { error } = await supabase
-      .from('categories')
-      .update({ visible: !category.visible })
-      .eq('id', category.id);
+    const { error } = await supabase.from('categories')
+      .update({ visible: !category.visible }).eq('id', category.id);
 
     if (error) {
       setAdminError(getErrorMessage(error));
@@ -472,6 +558,7 @@ export default function App() {
     }
   };
 
+  // المنتجات
   const openNewProduct = () => {
     setEditingProduct(null);
     setProductForm({ ...emptyProduct });
@@ -519,10 +606,8 @@ export default function App() {
       return;
     }
 
-    const parseList = (value) => value
-      .split(',')
-      .map((item) => item.trim())
-      .filter(Boolean);
+    const parseList = (value) => value.split(',')
+      .map((item) => item.trim()).filter(Boolean);
 
     const payload = {
       category_id: productForm.category_id || null,
@@ -530,22 +615,24 @@ export default function App() {
       description: productForm.description.trim(),
       image_url: productForm.image_url.trim() || null,
       price: productForm.ask_price || productForm.price === ''
-        ? null
-        : Number(productForm.price),
+        ? null : Number(productForm.price),
       ask_price: Boolean(productForm.ask_price),
       sizes: parseList(productForm.sizes),
       colors: parseList(productForm.colors),
-      purchase_price: Number(productForm.purchase_price) || 0,
-      extra_cost: Number(productForm.extra_cost) || 0,
       discount_active: Boolean(productForm.discount_active),
       discount_price: productForm.discount_active && productForm.discount_price !== ''
-        ? Number(productForm.discount_price)
-        : null,
+        ? Number(productForm.discount_price) : null,
       discount_end: productForm.discount_active && productForm.discount_end
-        ? new Date(productForm.discount_end).toISOString()
-        : null,
+        ? new Date(productForm.discount_end).toISOString() : null,
       visible: Boolean(productForm.visible)
     };
+
+    // تكاليف الشراء والتكلفة الإضافية للمدير فقط.
+    // الشريك لا يرسل هذه الحقول عند التعديل، فلا تتغير القيم الموجودة.
+    if (isOwner) {
+      payload.purchase_price = Number(productForm.purchase_price) || 0;
+      payload.extra_cost = Number(productForm.extra_cost) || 0;
+    }
 
     if (!productForm.ask_price && payload.price !== null &&
         (!Number.isFinite(payload.price) || payload.price < 0)) {
@@ -581,10 +668,8 @@ export default function App() {
     if (!isStaff) return;
     if (!window.confirm(`هل تريد حذف المنتج "${product.name}"؟`)) return;
 
-    const { error } = await supabase
-      .from('products')
-      .delete()
-      .eq('id', product.id);
+    const { error } = await supabase.from('products')
+      .delete().eq('id', product.id);
 
     if (error) {
       setAdminError(`تعذر حذف المنتج: ${getErrorMessage(error)}`);
@@ -598,10 +683,8 @@ export default function App() {
   const toggleProductVisibility = async (product) => {
     if (!isStaff) return;
 
-    const { error } = await supabase
-      .from('products')
-      .update({ visible: !product.visible })
-      .eq('id', product.id);
+    const { error } = await supabase.from('products')
+      .update({ visible: !product.visible }).eq('id', product.id);
 
     if (error) {
       setAdminError(getErrorMessage(error));
@@ -609,6 +692,124 @@ export default function App() {
       setAdminMessage('تم تحديث ظهور المنتج.');
       await loadAdminData();
       await loadStoreData();
+    }
+  };
+
+  // البنرات والإعلانات - المدير فقط
+  const openNewBanner = () => {
+    setEditingBanner(null);
+    setBannerForm({ ...emptyBanner });
+    setBannerFormOpen(true);
+    setAdminMessage('');
+    setAdminError('');
+  };
+
+  const openEditBanner = (banner) => {
+    setEditingBanner(banner);
+    setBannerForm({
+      title: banner.title || '',
+      description: banner.description || '',
+      image_url: banner.image_url || '',
+      button_text: banner.button_text || '',
+      target_type: banner.target_type || 'none',
+      target_id: banner.target_id || '',
+      sort_order: banner.sort_order ?? 0,
+      visible: banner.visible ?? true
+    });
+    setBannerFormOpen(true);
+    setAdminMessage('');
+    setAdminError('');
+  };
+
+  const saveBanner = async (event) => {
+    event.preventDefault();
+    if (!isOwner) return;
+
+    setSaving(true);
+    setAdminError('');
+    setAdminMessage('');
+
+    const payload = {
+      title: bannerForm.title.trim(),
+      description: bannerForm.description.trim(),
+      image_url: bannerForm.image_url.trim() || null,
+      button_text: bannerForm.button_text.trim(),
+      target_type: bannerForm.target_type,
+      target_id: bannerForm.target_type === 'none' ? null : bannerForm.target_id || null,
+      sort_order: Number(bannerForm.sort_order) || 0,
+      visible: Boolean(bannerForm.visible)
+    };
+
+    if (!payload.title) {
+      setAdminError('عنوان الإعلان مطلوب.');
+      setSaving(false);
+      return;
+    }
+
+    if (payload.target_type !== 'none' && !payload.target_id) {
+      setAdminError('اختر وجهة الإعلان.');
+      setSaving(false);
+      return;
+    }
+
+    const result = editingBanner
+      ? await supabase.from('banners').update(payload).eq('id', editingBanner.id)
+      : await supabase.from('banners').insert(payload);
+
+    if (result.error) {
+      setAdminError(`تعذر حفظ الإعلان: ${getErrorMessage(result.error)}`);
+    } else {
+      setAdminMessage('تم حفظ الإعلان بنجاح.');
+      setBannerFormOpen(false);
+      await loadAdminData();
+      await loadStoreData();
+    }
+
+    setSaving(false);
+  };
+
+  const deleteBanner = async (banner) => {
+    if (!isOwner) return;
+    if (!window.confirm(`هل تريد حذف الإعلان "${banner.title}"؟`)) return;
+
+    const { error } = await supabase.from('banners')
+      .delete().eq('id', banner.id);
+
+    if (error) {
+      setAdminError(`تعذر حذف الإعلان: ${getErrorMessage(error)}`);
+    } else {
+      setAdminMessage('تم حذف الإعلان.');
+      await loadAdminData();
+      await loadStoreData();
+    }
+  };
+
+  const toggleBannerVisibility = async (banner) => {
+    if (!isOwner) return;
+
+    const { error } = await supabase.from('banners')
+      .update({ visible: !banner.visible }).eq('id', banner.id);
+
+    if (error) {
+      setAdminError(getErrorMessage(error));
+    } else {
+      setAdminMessage('تم تحديث ظهور الإعلان.');
+      await loadAdminData();
+      await loadStoreData();
+    }
+  };
+
+  const openBannerTarget = (banner) => {
+    if (banner.target_type === 'category' && banner.target_id) {
+      setSelectedCategory(banner.target_id);
+      scrollTo('new-arrivals');
+    } else if (banner.target_type === 'product' && banner.target_id) {
+      const target = products.find((item) => item.id === banner.target_id);
+      if (target) {
+        setSearch(target.name);
+        setSelectedCategory(null);
+        scrollTo('new-arrivals');
+      }
     }
   };
 
@@ -629,30 +830,24 @@ export default function App() {
           )}
           {discounted && <span className="vyron-discount-badge">عرض خاص</span>}
         </div>
-
         <div className="vyron-product-info">
           <h3>{product.name}</h3>
           <p className="vyron-product-description">{product.description || ''}</p>
-
           <div className="vyron-product-price">
             {product.ask_price ? (
               <span className="vyron-ask-price">استفسر عن السعر</span>
             ) : (
               <>
-                {discounted && (
-                  <span className="vyron-old-price">{formatPrice(product.price)}</span>
-                )}
+                {discounted && <span className="vyron-old-price">{formatPrice(product.price)}</span>}
                 <strong>{formatPrice(currentPrice)}</strong>
               </>
             )}
           </div>
-
           {product.sizes?.length > 0 && (
             <div className="vyron-product-options">
               <span>المقاسات:</span>{product.sizes.slice(0, 5).join(' - ')}
             </div>
           )}
-
           {product.colors?.length > 0 && (
             <div className="vyron-product-options">
               <span>الألوان:</span>{product.colors.slice(0, 4).join(' - ')}
@@ -663,67 +858,72 @@ export default function App() {
     );
   };
 
+  const imagePicker = (setter, field, folder, currentUrl) => (
+    <div className="vyron-image-picker">
+      <label>
+        <span>اختيار صورة من الجهاز</span>
+        <input
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          disabled={!isOwner || uploading}
+          onChange={(event) => handleImageChange(event, setter, field, folder)}
+        />
+      </label>
+      {currentUrl && (
+        <div className="vyron-image-preview">
+          <img src={currentUrl} alt="معاينة الصورة" />
+          <button
+            type="button"
+            className="vyron-secondary-btn"
+            onClick={() => setter((old) => ({ ...old, [field]: '' }))}
+          >
+            إزالة الصورة
+          </button>
+        </div>
+      )}
+      {!isOwner && <small>رفع الصور متاح للمدير فقط.</small>}
+      {uploading && <small>جارٍ رفع الصورة...</small>}
+    </div>
+  );
+
   const adminCategories = allCategories;
-  const adminProducts = products;
 
   return (
     <div className="app" dir="rtl">
       <style>{`
-        .vyron-status {
-          padding:25px 15px;text-align:center;color:#aaa;font-size:13px;
-          background:#101010;border:1px solid rgba(255,255,255,.08);
-          margin-top:15px;overflow-wrap:anywhere;line-height:1.9
-        }
-        .vyron-status button,.vyron-admin-btn {
-          display:inline-flex;align-items:center;justify-content:center;gap:8px;
-          margin-top:12px;padding:10px 15px;color:#111;background:var(--gold);
-          border:0;font-weight:800;cursor:pointer
-        }
+        .vyron-status{padding:25px 15px;text-align:center;color:#aaa;font-size:13px;background:#101010;border:1px solid rgba(255,255,255,.08);margin-top:15px;overflow-wrap:anywhere;line-height:1.9}
+        .vyron-status button,.vyron-admin-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;margin-top:12px;padding:10px 15px;color:#111;background:var(--gold);border:0;font-weight:800;cursor:pointer}
         .vyron-subcategories{display:flex;flex-wrap:wrap;gap:10px;margin:-15px 0 25px}
-        .vyron-subcategory{border:1px solid rgba(198,166,106,.4);color:#c6a66a;
-          background:#151515;padding:9px 15px;font-size:12px;cursor:pointer}
+        .vyron-subcategory{border:1px solid rgba(198,166,106,.4);color:#c6a66a;background:#151515;padding:9px 15px;font-size:12px;cursor:pointer}
         .vyron-subcategory.active,.vyron-subcategory:hover{color:#111;background:#c6a66a}
-        .vyron-clear-category{border:1px solid #555;color:#ddd;background:transparent;
-          padding:9px 15px;font-size:12px;cursor:pointer}
+        .vyron-clear-category{border:1px solid #555;color:#ddd;background:transparent;padding:9px 15px;font-size:12px;cursor:pointer}
         .vyron-category-card{cursor:pointer;text-align:right;color:inherit;font:inherit}
         .vyron-category-card.selected{border-color:var(--gold)}
         .vyron-category-image{width:100%;height:95px;object-fit:contain;margin:12px 0}
-        .vyron-products-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));
-          gap:17px;margin-top:25px}
-        .vyron-product-card{min-width:0;overflow:hidden;background:linear-gradient(145deg,#1b1b1b,#101010);
-          border:1px solid rgba(255,255,255,.09);transition:.25s}
+        .vyron-products-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:17px;margin-top:25px}
+        .vyron-product-card{min-width:0;overflow:hidden;background:linear-gradient(145deg,#1b1b1b,#101010);border:1px solid rgba(255,255,255,.09);transition:.25s}
         .vyron-product-card:hover{border-color:var(--gold);transform:translateY(-4px)}
         .vyron-product-image{position:relative;height:230px;background:#181818;overflow:hidden}
         .vyron-product-image img{width:100%;height:100%;object-fit:cover;display:block}
-        .vyron-no-image{height:100%;display:flex;flex-direction:column;align-items:center;
-          justify-content:center;gap:10px;color:var(--gold);opacity:.65}
+        .vyron-no-image{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:var(--gold);opacity:.65}
         .vyron-no-image span{font-family:Arial,sans-serif;letter-spacing:4px;font-size:11px}
-        .vyron-discount-badge{position:absolute;top:12px;right:12px;padding:5px 9px;
-          color:#111;background:var(--gold);font-size:10px;font-weight:800}
+        .vyron-discount-badge{position:absolute;top:12px;right:12px;padding:5px 9px;color:#111;background:var(--gold);font-size:10px;font-weight:800}
         .vyron-product-info{padding:15px}
         .vyron-product-info h3{color:#eee;font-size:14px;margin-bottom:7px}
-        .vyron-product-description{color:#999;font-size:11px;line-height:1.8;min-height:38px;
-          display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+        .vyron-product-description{color:#999;font-size:11px;line-height:1.8;min-height:38px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
         .vyron-product-price{display:flex;align-items:center;flex-wrap:wrap;gap:9px;margin-top:13px}
         .vyron-product-price strong,.vyron-ask-price{color:var(--gold);font-size:14px;font-weight:800}
         .vyron-old-price{color:#777;text-decoration:line-through;font-size:11px}
         .vyron-product-options{margin-top:9px;color:#aaa;font-size:10px;line-height:1.7}
         .vyron-product-options span{color:var(--gold);margin-left:5px}
-        .vyron-section-action{border:1px solid #555;color:var(--gold);background:transparent;
-          padding:8px 13px;cursor:pointer;font-size:11px}
-        .vyron-admin-entry{display:flex;align-items:center;gap:7px;border:1px solid rgba(198,166,106,.5);
-          background:transparent;color:var(--gold);padding:9px 12px;cursor:pointer;font-size:12px}
-        .vyron-modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.82);z-index:9998;
-          display:flex;align-items:center;justify-content:center;padding:15px;overflow:auto}
-        .vyron-modal{width:min(520px,100%);max-height:92vh;overflow:auto;background:#151515;
-          border:1px solid rgba(198,166,106,.45);padding:24px;color:#eee}
+        .vyron-section-action{border:1px solid #555;color:var(--gold);background:transparent;padding:8px 13px;cursor:pointer;font-size:11px}
+        .vyron-admin-entry{display:flex;align-items:center;gap:7px;border:1px solid rgba(198,166,106,.5);background:transparent;color:var(--gold);padding:9px 12px;cursor:pointer;font-size:12px}
+        .vyron-modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.82);z-index:9998;display:flex;align-items:center;justify-content:center;padding:15px;overflow:auto}
+        .vyron-modal{width:min(560px,100%);max-height:92vh;overflow:auto;background:#151515;border:1px solid rgba(198,166,106,.45);padding:24px;color:#eee}
         .vyron-modal h2{color:var(--gold);margin:0 0 18px;font-size:21px}
         .vyron-form{display:grid;gap:13px}
         .vyron-form label{display:grid;gap:6px;color:#ccc;font-size:12px}
-        .vyron-form input,.vyron-form textarea,.vyron-form select{
-          width:100%;padding:11px;background:#0d0d0d;border:1px solid #444;color:#fff;
-          outline:none;border-radius:0;font:inherit
-        }
+        .vyron-form input,.vyron-form textarea,.vyron-form select{width:100%;padding:11px;background:#0d0d0d;border:1px solid #444;color:#fff;outline:none;border-radius:0;font:inherit}
         .vyron-form input:focus,.vyron-form textarea:focus,.vyron-form select:focus{border-color:var(--gold)}
         .vyron-form textarea{min-height:75px;resize:vertical}
         .vyron-check{display:flex!important;align-items:center;gap:9px!important}
@@ -732,19 +932,16 @@ export default function App() {
         .vyron-secondary-btn{padding:10px 15px;border:1px solid #555;color:#ddd;background:transparent;cursor:pointer}
         .vyron-error{padding:10px;background:#351919;color:#ffb7b7;font-size:12px;line-height:1.7}
         .vyron-success{padding:10px;background:#17301e;color:#b7f2c2;font-size:12px}
-        .vyron-dashboard{position:fixed;inset:0;z-index:9997;background:#0c0c0c;color:#eee;
-          overflow:auto;padding:18px}
+        .vyron-dashboard{position:fixed;inset:0;z-index:9997;background:#0c0c0c;color:#eee;overflow:auto;padding:18px}
         .vyron-dashboard-inner{max-width:1200px;margin:auto}
-        .vyron-dashboard-head{display:flex;justify-content:space-between;align-items:center;gap:12px;
-          flex-wrap:wrap;border-bottom:1px solid #333;padding-bottom:16px;margin-bottom:18px}
+        .vyron-dashboard-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-bottom:1px solid #333;padding-bottom:16px;margin-bottom:18px}
         .vyron-dashboard-head h2{color:var(--gold);margin:0;font-size:22px}
         .vyron-dashboard-head p{color:#999;font-size:12px;margin:6px 0 0}
         .vyron-dashboard-actions{display:flex;gap:8px;flex-wrap:wrap}
         .vyron-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px}
-        .vyron-tab{padding:10px 17px;background:#171717;color:#bbb;border:1px solid #333;cursor:pointer}
+        .vyron-tab{display:inline-flex;align-items:center;gap:7px;padding:10px 17px;background:#171717;color:#bbb;border:1px solid #333;cursor:pointer}
         .vyron-tab.active{background:var(--gold);color:#111;border-color:var(--gold);font-weight:800}
-        .vyron-admin-toolbar{display:flex;justify-content:space-between;align-items:center;gap:10px;
-          flex-wrap:wrap;margin-bottom:15px}
+        .vyron-admin-toolbar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:15px}
         .vyron-admin-toolbar h3{margin:0;color:#eee}
         .vyron-admin-table-wrap{overflow:auto;border:1px solid #292929}
         .vyron-admin-table{width:100%;border-collapse:collapse;min-width:650px}
@@ -753,21 +950,43 @@ export default function App() {
         .vyron-admin-table td{color:#ddd}
         .vyron-admin-table tr:hover td{background:#151515}
         .vyron-row-actions{display:flex;gap:6px;flex-wrap:wrap}
-        .vyron-small-action{display:inline-flex;align-items:center;gap:5px;padding:7px 9px;
-          background:#202020;border:1px solid #444;color:#ddd;cursor:pointer;font-size:11px}
+        .vyron-small-action{display:inline-flex;align-items:center;gap:5px;padding:7px 9px;background:#202020;border:1px solid #444;color:#ddd;cursor:pointer;font-size:11px}
         .vyron-small-action.gold{color:var(--gold);border-color:#705c35}
         .vyron-small-action.danger{color:#ff9999;border-color:#633}
         .vyron-pill{display:inline-block;padding:4px 8px;font-size:10px;background:#263326;color:#a9e6ae}
         .vyron-pill.off{background:#3a2525;color:#ffb5b5}
         .vyron-empty-admin{padding:30px;text-align:center;color:#999;background:#151515}
+        .vyron-image-picker{display:grid;gap:10px;padding:12px;background:#101010;border:1px solid #333}
+        .vyron-image-picker label{display:grid;gap:7px;color:var(--gold);font-size:12px}
+        .vyron-image-picker input{font-size:11px}
+        .vyron-image-preview{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+        .vyron-image-preview img{width:110px;height:90px;object-fit:cover;border:1px solid #555}
+        .vyron-image-picker small{color:#aaa}
+        .vyron-banner-strip{background:#17130d;color:#d6bd8e;text-align:center;padding:10px 12px;font-size:12px;border-bottom:1px solid rgba(198,166,106,.25)}
+        .vyron-banner-strip a{color:inherit;text-decoration:none}
+        .vyron-banner-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:20px}
+        .vyron-banner-card{position:relative;min-height:190px;overflow:hidden;background:#151515;border:1px solid rgba(198,166,106,.25);cursor:pointer}
+        .vyron-banner-card img{width:100%;height:100%;min-height:190px;object-fit:cover;display:block;opacity:.65}
+        .vyron-banner-overlay{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;padding:22px;background:linear-gradient(90deg,rgba(0,0,0,.8),rgba(0,0,0,.08));color:white}
+        .vyron-banner-overlay h3{color:var(--gold);font-size:20px;margin:0 0 8px}
+        .vyron-banner-overlay p{font-size:12px;line-height:1.8;margin:0 0 12px;max-width:80%}
+        .vyron-banner-overlay span{border:1px solid var(--gold);padding:7px 12px;color:var(--gold);font-size:11px}
         .vyron-login-trigger{display:flex;align-items:center;gap:7px}
         @media(max-width:1000px){.vyron-products-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-        @media(max-width:700px){
-          .vyron-product-image{height:175px}.vyron-product-info{padding:11px}
-          .vyron-product-info h3{font-size:12px}.vyron-products-grid{gap:10px}
-          .vyron-dashboard{padding:12px}.vyron-modal{padding:17px}
-        }
+        @media(max-width:700px){.vyron-product-image{height:175px}.vyron-product-info{padding:11px}.vyron-product-info h3{font-size:12px}.vyron-products-grid{gap:10px}.vyron-dashboard{padding:12px}.vyron-modal{padding:17px}.vyron-banner-grid{grid-template-columns:1fr}}
       `}</style>
+
+      {banners.some((item) => item.title || item.description) && (
+        <div className="vyron-banner-strip">
+          <div className="vyron-banner-ticker">
+            {banners.filter((item) => item.title || item.description).map((banner) => (
+              <span key={banner.id} style={{ margin: '0 18px' }}>
+                {banner.title}{banner.description ? ` — ${banner.description}` : ''}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="top-strip">
         <span>VYRON STORE</span>
@@ -850,6 +1069,31 @@ export default function App() {
           </div>
           <div className="hero-side-text">VYRON / 2026</div>
         </section>
+
+        {banners.filter((banner) => banner.image_url).length > 0 && (
+          <section className="section">
+            <div className="section-heading">
+              <div>
+                <span className="section-kicker">VYRON CAMPAIGNS</span>
+                <h2>إعلانات <span>المتجر</span></h2>
+                <p>اكتشف أحدث الإعلانات والعروض.</p>
+              </div>
+            </div>
+            <div className="vyron-banner-grid">
+              {banners.filter((banner) => banner.image_url).map((banner) => (
+                <article className="vyron-banner-card" key={banner.id}
+                  onClick={() => openBannerTarget(banner)}>
+                  <img src={banner.image_url} alt={banner.title} loading="lazy" />
+                  <div className="vyron-banner-overlay">
+                    <h3>{banner.title}</h3>
+                    {banner.description && <p>{banner.description}</p>}
+                    {banner.button_text && <span>{banner.button_text}</span>}
+                  </div>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
 
         <section className="features">
           <div className="feature"><div className="feature-icon"><Truck /></div>
@@ -999,7 +1243,7 @@ export default function App() {
         </div>
       </footer>
 
-      {/* Login modal */}
+      {/* تسجيل الدخول */}
       {loginOpen && (
         <div className="vyron-modal-backdrop" onClick={() => setLoginOpen(false)}>
           <div className="vyron-modal" onClick={(e) => e.stopPropagation()}>
@@ -1025,16 +1269,14 @@ export default function App() {
         </div>
       )}
 
-      {/* Admin dashboard */}
+      {/* لوحة الإدارة */}
       {dashboardOpen && isStaff && (
         <div className="vyron-dashboard">
           <div className="vyron-dashboard-inner">
             <div className="vyron-dashboard-head">
               <div>
                 <h2>VYRON STORE — لوحة الإدارة</h2>
-                <p>
-                  {profile.full_name || session?.user?.email} — {isOwner ? 'مدير المتجر' : 'شريك'}
-                </p>
+                <p>{profile.full_name || session?.user?.email} — {isOwner ? 'مدير المتجر' : 'شريك'}</p>
               </div>
               <div className="vyron-dashboard-actions">
                 <button className="vyron-secondary-btn" onClick={refreshData} disabled={refreshing}>
@@ -1052,15 +1294,22 @@ export default function App() {
             <div className="vyron-tabs">
               <button className={`vyron-tab ${adminTab === 'products' ? 'active' : ''}`}
                 onClick={() => setAdminTab('products')}><Package size={15} /> المنتجات</button>
+
               {isOwner && (
-                <button className={`vyron-tab ${adminTab === 'categories' ? 'active' : ''}`}
-                  onClick={() => setAdminTab('categories')}><Layers size={15} /> الأقسام</button>
+                <>
+                  <button className={`vyron-tab ${adminTab === 'categories' ? 'active' : ''}`}
+                    onClick={() => setAdminTab('categories')}><Layers size={15} /> الأقسام</button>
+                  <button className={`vyron-tab ${adminTab === 'banners' ? 'active' : ''}`}
+                    onClick={() => setAdminTab('banners')}><ImageIcon size={15} /> البنرات والإعلانات</button>
+                </>
               )}
             </div>
 
             {adminError && <div className="vyron-error" style={{ marginBottom: 12 }}>{adminError}</div>}
             {adminMessage && <div className="vyron-success" style={{ marginBottom: 12 }}>{adminMessage}</div>}
+            {uploading && <div className="vyron-success" style={{ marginBottom: 12 }}>جارٍ رفع الصورة...</div>}
 
+            {/* الأقسام */}
             {adminTab === 'categories' && isOwner && (
               <>
                 <div className="vyron-admin-toolbar">
@@ -1095,13 +1344,14 @@ export default function App() {
               </>
             )}
 
+            {/* المنتجات */}
             {adminTab === 'products' && (
               <>
                 <div className="vyron-admin-toolbar">
                   <h3>إدارة المنتجات</h3>
                   <button className="vyron-admin-btn" onClick={openNewProduct}><Plus size={16} /> إضافة منتج</button>
                 </div>
-                {adminProducts.length === 0 ? <div className="vyron-empty-admin">لا توجد منتجات ظاهرة حالياً. أضف منتجاً جديداً للبدء.</div> : (
+                {adminProducts.length === 0 ? <div className="vyron-empty-admin">لا توجد منتجات مضافة بعد.</div> : (
                   <div className="vyron-admin-table-wrap">
                     <table className="vyron-admin-table">
                       <thead><tr><th>المنتج</th><th>السعر</th><th>القسم</th><th>الحالة</th><th>الإجراءات</th></tr></thead>
@@ -1128,11 +1378,46 @@ export default function App() {
                 )}
               </>
             )}
+
+            {/* البنرات */}
+            {adminTab === 'banners' && isOwner && (
+              <>
+                <div className="vyron-admin-toolbar">
+                  <h3>إدارة البنرات والإعلانات</h3>
+                  <button className="vyron-admin-btn" onClick={openNewBanner}><Plus size={16} /> إضافة إعلان</button>
+                </div>
+                {adminBanners.length === 0 ? <div className="vyron-empty-admin">لا توجد إعلانات بعد.</div> : (
+                  <div className="vyron-admin-table-wrap">
+                    <table className="vyron-admin-table">
+                      <thead><tr><th>الإعلان</th><th>الصورة</th><th>الترتيب</th><th>الحالة</th><th>الإجراءات</th></tr></thead>
+                      <tbody>
+                        {adminBanners.map((banner) => (
+                          <tr key={banner.id}>
+                            <td>{banner.title}</td>
+                            <td>{banner.image_url ? 'موجودة' : 'بدون صورة'}</td>
+                            <td>{banner.sort_order}</td>
+                            <td><span className={`vyron-pill ${banner.visible ? '' : 'off'}`}>{banner.visible ? 'ظاهر' : 'مخفي'}</span></td>
+                            <td><div className="vyron-row-actions">
+                              <button className="vyron-small-action gold" onClick={() => openEditBanner(banner)}><Pencil size={13} /> تعديل</button>
+                              <button className="vyron-small-action" onClick={() => toggleBannerVisibility(banner)}>
+                                {banner.visible ? <EyeOff size={13} /> : <Eye size={13} />}
+                                {banner.visible ? 'إخفاء' : 'إظهار'}
+                              </button>
+                              <button className="vyron-small-action danger" onClick={() => deleteBanner(banner)}><Trash2 size={13} /> حذف</button>
+                            </div></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </>
+            )}
           </div>
         </div>
       )}
 
-      {/* Category form */}
+      {/* نموذج القسم */}
       {categoryFormOpen && isOwner && (
         <div className="vyron-modal-backdrop" onClick={() => setCategoryFormOpen(false)}>
           <div className="vyron-modal" onClick={(e) => e.stopPropagation()}>
@@ -1151,11 +1436,12 @@ export default function App() {
                   )}
                 </select>
               </label>
-              <label>رابط صورة القسم
+              <label>رابط الصورة (اختياري)
                 <input value={categoryForm.image_url}
                   onChange={(e) => setCategoryForm({ ...categoryForm, image_url: e.target.value })}
                   placeholder="https://..." />
               </label>
+              {imagePicker(setCategoryForm, 'image_url', 'categories', categoryForm.image_url)}
               <label>ترتيب العرض
                 <input type="number" value={categoryForm.sort_order}
                   onChange={(e) => setCategoryForm({ ...categoryForm, sort_order: e.target.value })} />
@@ -1166,7 +1452,7 @@ export default function App() {
                 إظهار القسم في المتجر
               </label>
               <div className="vyron-form-actions">
-                <button className="vyron-admin-btn" disabled={saving}><Save size={15} />{saving ? 'جارٍ الحفظ...' : 'حفظ القسم'}</button>
+                <button className="vyron-admin-btn" disabled={saving || uploading}><Save size={15} />{saving ? 'جارٍ الحفظ...' : 'حفظ القسم'}</button>
                 <button className="vyron-secondary-btn" type="button" onClick={() => setCategoryFormOpen(false)}>إلغاء</button>
               </div>
             </form>
@@ -1174,7 +1460,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Product form */}
+      {/* نموذج المنتج */}
       {productFormOpen && isStaff && (
         <div className="vyron-modal-backdrop" onClick={() => setProductFormOpen(false)}>
           <div className="vyron-modal" onClick={(e) => e.stopPropagation()}>
@@ -1195,11 +1481,12 @@ export default function App() {
                   {allCategories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
               </label>
-              <label>رابط صورة المنتج
+              <label>رابط صورة المنتج (اختياري)
                 <input value={productForm.image_url}
                   onChange={(e) => setProductForm({ ...productForm, image_url: e.target.value })}
                   placeholder="https://..." />
               </label>
+              {imagePicker(setProductForm, 'image_url', 'products', productForm.image_url)}
               <label className="vyron-check">
                 <input type="checkbox" checked={productForm.ask_price}
                   onChange={(e) => setProductForm({ ...productForm, ask_price: e.target.checked })} />
@@ -1211,14 +1498,20 @@ export default function App() {
                     onChange={(e) => setProductForm({ ...productForm, price: e.target.value })} />
                 </label>
               )}
-              <label>سعر الشراء (للحسابات الداخلية)
-                <input type="number" min="0" step="0.01" value={productForm.purchase_price}
-                  onChange={(e) => setProductForm({ ...productForm, purchase_price: e.target.value })} />
-              </label>
-              <label>التكلفة الإضافية
-                <input type="number" min="0" step="0.01" value={productForm.extra_cost}
-                  onChange={(e) => setProductForm({ ...productForm, extra_cost: e.target.value })} />
-              </label>
+
+              {isOwner && (
+                <>
+                  <label>سعر الشراء (للحسابات الداخلية)
+                    <input type="number" min="0" step="0.01" value={productForm.purchase_price}
+                      onChange={(e) => setProductForm({ ...productForm, purchase_price: e.target.value })} />
+                  </label>
+                  <label>التكلفة الإضافية
+                    <input type="number" min="0" step="0.01" value={productForm.extra_cost}
+                      onChange={(e) => setProductForm({ ...productForm, extra_cost: e.target.value })} />
+                  </label>
+                </>
+              )}
+
               <label>المقاسات (افصل بينها بفاصلة)
                 <input value={productForm.sizes}
                   onChange={(e) => setProductForm({ ...productForm, sizes: e.target.value })}
@@ -1252,8 +1545,85 @@ export default function App() {
                 إظهار المنتج في المتجر
               </label>
               <div className="vyron-form-actions">
-                <button className="vyron-admin-btn" disabled={saving}><Save size={15} />{saving ? 'جارٍ الحفظ...' : 'حفظ المنتج'}</button>
+                <button className="vyron-admin-btn" disabled={saving || uploading}><Save size={15} />{saving ? 'جارٍ الحفظ...' : 'حفظ المنتج'}</button>
                 <button className="vyron-secondary-btn" type="button" onClick={() => setProductFormOpen(false)}>إلغاء</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* نموذج البنر */}
+      {bannerFormOpen && isOwner && (
+        <div className="vyron-modal-backdrop" onClick={() => setBannerFormOpen(false)}>
+          <div className="vyron-modal" onClick={(e) => e.stopPropagation()}>
+            <h2>{editingBanner ? 'تعديل الإعلان' : 'إضافة إعلان جديد'}</h2>
+            <form className="vyron-form" onSubmit={saveBanner}>
+              <label>عنوان الإعلان
+                <input value={bannerForm.title} required
+                  onChange={(e) => setBannerForm({ ...bannerForm, title: e.target.value })} />
+              </label>
+              <label>وصف الإعلان
+                <textarea value={bannerForm.description}
+                  onChange={(e) => setBannerForm({ ...bannerForm, description: e.target.value })} />
+              </label>
+              <label>رابط الصورة (اختياري)
+                <input value={bannerForm.image_url}
+                  onChange={(e) => setBannerForm({ ...bannerForm, image_url: e.target.value })}
+                  placeholder="https://..." />
+              </label>
+              {imagePicker(setBannerForm, 'image_url', 'banners', bannerForm.image_url)}
+              <label>نص الزر
+                <input value={bannerForm.button_text}
+                  onChange={(e) => setBannerForm({ ...bannerForm, button_text: e.target.value })}
+                  placeholder="تسوق الآن" />
+              </label>
+              <label>وجهة الإعلان
+                <select value={bannerForm.target_type}
+                  onChange={(e) => setBannerForm({
+                    ...bannerForm,
+                    target_type: e.target.value,
+                    target_id: ''
+                  })}>
+                  <option value="none">بدون وجهة</option>
+                  <option value="category">قسم</option>
+                  <option value="product">منتج</option>
+                </select>
+              </label>
+              {bannerForm.target_type === 'category' && (
+                <label>اختر القسم
+                  <select value={bannerForm.target_id}
+                    onChange={(e) => setBannerForm({ ...bannerForm, target_id: e.target.value })}>
+                    <option value="">اختر القسم</option>
+                    {allCategories.map((category) => (
+                      <option key={category.id} value={category.id}>{category.name}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {bannerForm.target_type === 'product' && (
+                <label>اختر المنتج
+                  <select value={bannerForm.target_id}
+                    onChange={(e) => setBannerForm({ ...bannerForm, target_id: e.target.value })}>
+                    <option value="">اختر المنتج</option>
+                    {adminProducts.map((product) => (
+                      <option key={product.id} value={product.id}>{product.name}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <label>ترتيب العرض
+                <input type="number" value={bannerForm.sort_order}
+                  onChange={(e) => setBannerForm({ ...bannerForm, sort_order: e.target.value })} />
+              </label>
+              <label className="vyron-check">
+                <input type="checkbox" checked={bannerForm.visible}
+                  onChange={(e) => setBannerForm({ ...bannerForm, visible: e.target.checked })} />
+                إظهار الإعلان في المتجر
+              </label>
+              <div className="vyron-form-actions">
+                <button className="vyron-admin-btn" disabled={saving || uploading}><Save size={15} />{saving ? 'جارٍ الحفظ...' : 'حفظ الإعلان'}</button>
+                <button className="vyron-secondary-btn" type="button" onClick={() => setBannerFormOpen(false)}>إلغاء</button>
               </div>
             </form>
           </div>
