@@ -125,7 +125,12 @@ export default function App() {
 
   // رفع الصور إلى Supabase Storage
   const uploadImage = async (file, folder) => {
-    if (!isOwner) throw new Error('رفع الصور متاح للمدير فقط.');
+    const canUpload = isOwner || (isStaff && folder === 'products');
+
+    if (!canUpload) {
+      throw new Error('ليس لديك صلاحية رفع الصور في هذا القسم.');
+    }
+
     if (!file) return null;
 
     const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
@@ -138,7 +143,12 @@ export default function App() {
     }
 
     const extension = file.name.split('.').pop()?.toLowerCase() || 'jpg';
-    const filePath = `${folder}/${Date.now()}-${crypto.randomUUID()}.${extension}`;
+
+    const uniqueId = typeof crypto !== 'undefined' && crypto.randomUUID
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+    const filePath = `${folder}/${Date.now()}-${uniqueId}.${extension}`;
 
     const { error } = await supabase.storage
       .from(BUCKET)
@@ -166,8 +176,8 @@ export default function App() {
     event.target.value = '';
     if (!file) return;
 
-    if (!isOwner) {
-      setAdminError('رفع الصور متاح للمدير فقط.');
+    if (!isOwner && !(isStaff && folder === 'products')) {
+      setAdminError('ليس لديك صلاحية رفع الصور في هذا القسم.');
       return;
     }
 
@@ -277,7 +287,6 @@ export default function App() {
         `${old ? old + ' | ' : ''}تعذر تحميل المنتجات: ${getErrorMessage(productResult.error)}`
       );
     } else {
-      // الإدارة تحتفظ بالمنتجات الظاهرة والمخفية معاً
       setAdminProducts(productResult.data || []);
     }
 
@@ -624,15 +633,12 @@ export default function App() {
         ? Number(productForm.discount_price) : null,
       discount_end: productForm.discount_active && productForm.discount_end
         ? new Date(productForm.discount_end).toISOString() : null,
-      visible: Boolean(productForm.visible)
-    };
+      visible: Boolean(productForm.visible),
 
-    // تكاليف الشراء والتكلفة الإضافية للمدير فقط.
-    // الشريك لا يرسل هذه الحقول عند التعديل، فلا تتغير القيم الموجودة.
-    if (isOwner) {
-      payload.purchase_price = Number(productForm.purchase_price) || 0;
-      payload.extra_cost = Number(productForm.extra_cost) || 0;
-    }
+      // المدير والشريك يستطيعان إدارة تكاليف المنتج
+      purchase_price: Number(productForm.purchase_price) || 0,
+      extra_cost: Number(productForm.extra_cost) || 0
+    };
 
     if (!productForm.ask_price && payload.price !== null &&
         (!Number.isFinite(payload.price) || payload.price < 0)) {
@@ -858,33 +864,37 @@ export default function App() {
     );
   };
 
-  const imagePicker = (setter, field, folder, currentUrl) => (
-    <div className="vyron-image-picker">
-      <label>
-        <span>اختيار صورة من الجهاز</span>
-        <input
-          type="file"
-          accept="image/jpeg,image/png,image/webp"
-          disabled={!isOwner || uploading}
-          onChange={(event) => handleImageChange(event, setter, field, folder)}
-        />
-      </label>
-      {currentUrl && (
-        <div className="vyron-image-preview">
-          <img src={currentUrl} alt="معاينة الصورة" />
-          <button
-            type="button"
-            className="vyron-secondary-btn"
-            onClick={() => setter((old) => ({ ...old, [field]: '' }))}
-          >
-            إزالة الصورة
-          </button>
-        </div>
-      )}
-      {!isOwner && <small>رفع الصور متاح للمدير فقط.</small>}
-      {uploading && <small>جارٍ رفع الصورة...</small>}
-    </div>
-  );
+  const imagePicker = (setter, field, folder, currentUrl) => {
+    const canUpload = isOwner || (isStaff && folder === 'products');
+
+    return (
+      <div className="vyron-image-picker">
+        <label>
+          <span>اختيار صورة من الجهاز</span>
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            disabled={!canUpload || uploading}
+            onChange={(event) => handleImageChange(event, setter, field, folder)}
+          />
+        </label>
+        {currentUrl && (
+          <div className="vyron-image-preview">
+            <img src={currentUrl} alt="معاينة الصورة" />
+            <button
+              type="button"
+              className="vyron-secondary-btn"
+              onClick={() => setter((old) => ({ ...old, [field]: '' }))}
+            >
+              إزالة الصورة
+            </button>
+          </div>
+        )}
+        {!canUpload && <small>ليس لديك صلاحية رفع الصور هنا.</small>}
+        {uploading && <small>جارٍ رفع الصورة...</small>}
+      </div>
+    );
+  };
 
   const adminCategories = allCategories;
 
@@ -1499,7 +1509,7 @@ export default function App() {
                 </label>
               )}
 
-              {isOwner && (
+              {isStaff && (
                 <>
                   <label>سعر الشراء (للحسابات الداخلية)
                     <input type="number" min="0" step="0.01" value={productForm.purchase_price}
