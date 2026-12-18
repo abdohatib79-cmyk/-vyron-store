@@ -1,4 +1,6 @@
 
+const attempts = new Map();
+
 export async function onRequestPost({ request, env }) {
   const headers = {
     "Content-Type": "application/json",
@@ -9,15 +11,28 @@ export async function onRequestPost({ request, env }) {
     new Response(JSON.stringify(body), { status, headers });
 
   try {
-    if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) {
-      return response(500, {
+    const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+    const now = Date.now();
+    const record = attempts.get(ip);
+
+    if (record && now - record.start < 60000 && record.count >= 5) {
+      return response(429, {
         success: false,
-        message: "Server configuration error",
+        message: "محاولات كثيرة، حاول بعد دقيقة",
       });
     }
 
-    const body = await request.json();
+    if (!record || now - record.start >= 60000) {
+      attempts.set(ip, { start: now, count: 1 });
+    } else {
+      record.count++;
+    }
 
+    if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) {
+      return response(500, { success: false });
+    }
+
+    const body = await request.json();
     const orderNumber = Number(body.order_number);
     const phone = String(body.phone || "").trim();
 
@@ -66,10 +81,7 @@ export async function onRequestPost({ request, env }) {
       });
     }
 
-    return response(200, {
-      success: true,
-      order,
-    });
+    return response(200, { success: true, order });
   } catch {
     return response(400, {
       success: false,
