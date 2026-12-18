@@ -12,7 +12,7 @@ const getCategoryIcon = (name = '') => {
   const value = name.toLowerCase();
 
   if (value.includes('عطر')) return Sparkles;
-  if (value.includes('رياض') || value.includes('رياض')) return Dumbbell;
+  if (value.includes('رياض')) return Dumbbell;
   if (value.includes('إكسسوار') || value.includes('اكسسوار')) return Watch;
   if (value.includes('ملابس') || value.includes('ألبس')) return Shirt;
 
@@ -33,6 +33,17 @@ const formatPrice = (price) => {
   return `${Number(price).toLocaleString('en-US', {
     maximumFractionDigits: 2
   })} $`;
+};
+
+const getErrorMessage = (error) => {
+  if (!error) return 'خطأ غير معروف';
+
+  const message = error.message || error.details || error.hint || 'خطأ غير معروف';
+  const code = error.code ? ` | الرمز: ${error.code}` : '';
+  const details = error.details ? ` | التفاصيل: ${error.details}` : '';
+  const hint = error.hint ? ` | اقتراح: ${error.hint}` : '';
+
+  return `${message}${code}${details}${hint}`;
 };
 
 export default function App() {
@@ -60,56 +71,79 @@ export default function App() {
     setCategoriesError('');
     setProductsError('');
 
-    const [categoriesResult, productsResult] = await Promise.all([
-      supabase
-        .from('categories')
-        .select('id, parent_id, name, image_url, sort_order, visible')
-        .eq('visible', true)
-        .order('sort_order', { ascending: true }),
+    try {
+      const [categoriesResult, productsResult] = await Promise.all([
+        supabase
+          .from('categories')
+          .select('id, parent_id, name, image_url, sort_order, visible')
+          .eq('visible', true)
+          .order('sort_order', { ascending: true }),
 
-      supabase
-        .from('products')
-        .select(`
-          id,
-          category_id,
-          name,
-          description,
-          image_url,
-          price,
-          ask_price,
-          sizes,
-          colors,
-          discount_active,
-          discount_price,
-          discount_end,
-          views_count,
-          cart_count,
-          created_at
-        `)
-        .eq('visible', true)
-        .order('created_at', { ascending: false })
-    ]);
+        supabase
+          .from('products')
+          .select(`
+            id,
+            category_id,
+            name,
+            description,
+            image_url,
+            price,
+            ask_price,
+            sizes,
+            colors,
+            discount_active,
+            discount_price,
+            discount_end,
+            views_count,
+            cart_count,
+            created_at
+          `)
+          .eq('visible', true)
+          .order('created_at', { ascending: false })
+      ]);
 
-    if (categoriesResult.error) {
-      setCategoriesError('تعذّر تحميل الأقسام. تحقق من الاتصال وحاول مجدداً.');
+      if (categoriesResult.error) {
+        console.error('VYRON categories error:', categoriesResult.error);
+
+        setCategoriesError(
+          `خطأ تحميل الأقسام: ${getErrorMessage(categoriesResult.error)}`
+        );
+
+        setCategories([]);
+        setAllCategories([]);
+      } else {
+        const rows = categoriesResult.data || [];
+        setAllCategories(rows);
+        setCategories(rows.filter((item) => !item.parent_id));
+      }
+
+      if (productsResult.error) {
+        console.error('VYRON products error:', productsResult.error);
+
+        setProductsError(
+          `خطأ تحميل المنتجات: ${getErrorMessage(productsResult.error)}`
+        );
+
+        setProducts([]);
+      } else {
+        setProducts(productsResult.data || []);
+      }
+    } catch (error) {
+      console.error('VYRON connection error:', error);
+
+      const message = getErrorMessage(error);
+
+      setCategoriesError(`خطأ الاتصال أثناء تحميل الأقسام: ${message}`);
+      setProductsError(`خطأ الاتصال أثناء تحميل المنتجات: ${message}`);
+
       setCategories([]);
       setAllCategories([]);
-    } else {
-      const rows = categoriesResult.data || [];
-      setAllCategories(rows);
-      setCategories(rows.filter((item) => !item.parent_id));
-    }
-
-    if (productsResult.error) {
-      setProductsError('تعذّر تحميل المنتجات. حاول تحديث الصفحة.');
       setProducts([]);
-    } else {
-      setProducts(productsResult.data || []);
+    } finally {
+      setCategoriesLoading(false);
+      setProductsLoading(false);
+      setRefreshing(false);
     }
-
-    setCategoriesLoading(false);
-    setProductsLoading(false);
-    setRefreshing(false);
   };
 
   useEffect(() => {
@@ -152,7 +186,7 @@ export default function App() {
     .filter(isDiscountActive)
     .slice(0, 8);
 
-  const selectedCategoryData = categories.find(
+  const selectedCategoryData = allCategories.find(
     (item) => item.id === selectedCategory
   );
 
@@ -263,6 +297,8 @@ export default function App() {
           background: #101010;
           border: 1px solid rgba(255,255,255,.08);
           margin-top: 15px;
+          overflow-wrap: anywhere;
+          line-height: 1.9;
         }
 
         .vyron-status button {
@@ -721,7 +757,9 @@ export default function App() {
 
               {selectedSubcategories.map((sub) => (
                 <button
-                  className="vyron-subcategory"
+                  className={`vyron-subcategory ${
+                    selectedCategory === sub.id ? 'active' : ''
+                  }`}
                   key={sub.id}
                   onClick={() => setSelectedCategory(sub.id)}
                 >
@@ -832,6 +870,15 @@ export default function App() {
 
           {productsLoading ? (
             <div className="vyron-status">جارٍ تحميل العروض...</div>
+          ) : productsError ? (
+            <div className="vyron-status">
+              {productsError}
+              <br />
+              <button onClick={refreshData} disabled={refreshing}>
+                <RefreshCw size={15} />
+                إعادة المحاولة
+              </button>
+            </div>
           ) : offerProducts.length === 0 ? (
             <div className="empty-products">
               <Gem size={35} strokeWidth={1} />
