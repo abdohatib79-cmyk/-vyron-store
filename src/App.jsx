@@ -10,6 +10,8 @@ import {
 import { supabase } from './supabase.js';
 
 const BUCKET = 'vyron-images';
+// ضع رقم واتساب المتجر بصيغة دولية دون + عند توفره، مثال: 9639XXXXXXXX
+const STORE_WHATSAPP = ''; 
 
 const ORDER_STATUSES = {
   new: 'جديد',
@@ -72,6 +74,16 @@ export default function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [search, setSearch] = useState('');
+  const [cart, setCart] = useState([]);
+  const [cartOpen, setCartOpen] = useState(false);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [checkoutLoading, setCheckoutLoading] = useState(false);
+  const [checkoutError, setCheckoutError] = useState('');
+  const [checkoutSuccess, setCheckoutSuccess] = useState('');
+  const [checkoutForm, setCheckoutForm] = useState({ customer_name: '', phone: '', governorate: '', area: '' });
+  const [optionProduct, setOptionProduct] = useState(null);
+  const [optionSize, setOptionSize] = useState('');
+  const [optionColor, setOptionColor] = useState('');
 
   const [categories, setCategories] = useState([]);
   const [allCategories, setAllCategories] = useState([]);
@@ -367,6 +379,64 @@ export default function App() {
   const selectedSubcategories = allCategories.filter(
     (item) => item.parent_id === selectedCategory && item.visible
   );
+
+  const getProductPrice = (product) => Number(isDiscountActive(product) ? product.discount_price : product.price);
+  const cartTotal = cart.reduce((sum, item) => sum + item.unit_price * item.quantity, 0);
+  const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
+
+  const addProductToCart = (product, size = '', color = '') => {
+    if (product.ask_price || product.price == null) {
+      setCheckoutError('هذا المنتج يحتاج إلى الاستفسار عن السعر ولا يمكن إضافته للطلب الإلكتروني.');
+      setCartOpen(true);
+      return;
+    }
+    const key = `${product.id}__${size}__${color}`;
+    setCart((old) => {
+      const existing = old.find((item) => item.key === key);
+      if (existing) return old.map((item) => item.key === key ? { ...item, quantity: item.quantity + 1 } : item);
+      return [...old, { key, product_id: product.id, product_name: product.name, image_url: product.image_url || null, unit_price: getProductPrice(product), quantity: 1, size: size || null, color: color || null }];
+    });
+    setOptionProduct(null);
+    setCartOpen(true);
+    setCheckoutError('');
+  };
+
+  const changeCartQuantity = (key, amount) => setCart((old) => old.map((item) => item.key === key ? { ...item, quantity: Math.max(1, item.quantity + amount) } : item));
+  const removeCartItem = (key) => setCart((old) => old.filter((item) => item.key !== key));
+
+  const submitPublicOrder = async (event) => {
+    event.preventDefault();
+    setCheckoutError('');
+    setCheckoutSuccess('');
+    if (!cart.length) { setCheckoutError('السلة فارغة.'); return; }
+    setCheckoutLoading(true);
+    try {
+      const items = cart.map(({ product_id, quantity, size, color }) => ({ product_id, quantity, size, color }));
+      const { data, error } = await supabase.rpc('create_public_order', {
+        p_customer_name: checkoutForm.customer_name.trim(),
+        p_phone: checkoutForm.phone.trim(),
+        p_governorate: checkoutForm.governorate.trim(),
+        p_area: checkoutForm.area.trim(),
+        p_items: items
+      });
+      if (error) throw error;
+      if (!data?.success) throw new Error(data?.message || 'تعذر إنشاء الطلب.');
+      const orderNumber = data.order_number;
+      const lines = cart.map((item) => `- ${item.product_name} × ${item.quantity}${item.size ? ` | المقاس: ${item.size}` : ''}${item.color ? ` | اللون: ${item.color}` : ''} = ${formatPrice(item.unit_price * item.quantity)}`).join('\n');
+      const message = `طلب جديد من VYRON STORE\nرقم الطلب: ${orderNumber}\nالاسم: ${checkoutForm.customer_name}\nالهاتف: ${checkoutForm.phone}\nالمحافظة: ${checkoutForm.governorate}\nالمنطقة: ${checkoutForm.area}\n\nالمنتجات:\n${lines}\n\nالإجمالي: ${formatPrice(data.total)}`;
+      setCheckoutSuccess(`تم حفظ طلبك بنجاح. رقم الطلب: ${orderNumber}`);
+      setCart([]);
+      setCheckoutOpen(false);
+      setCartOpen(false);
+      if (STORE_WHATSAPP) window.open(`https://wa.me/${STORE_WHATSAPP}?text=${encodeURIComponent(message)}`, '_blank', 'noopener,noreferrer');
+      else console.info('رقم واتساب المتجر غير مضبوط:', message);
+      await loadAdminData();
+    } catch (error) {
+      setCheckoutError(getErrorMessage(error));
+    } finally {
+      setCheckoutLoading(false);
+    }
+  };
 
   const scrollTo = (id) => {
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
@@ -1075,6 +1145,13 @@ export default function App() {
             <div className="vyron-product-options"><span>المقاسات:</span>{product.sizes.slice(0, 5).join(' - ')}</div>}
           {product.colors?.length > 0 &&
             <div className="vyron-product-options"><span>الألوان:</span>{product.colors.slice(0, 4).join(' - ')}</div>}
+          <button type="button" className="vyron-add-cart" onClick={() => {
+            if (product.sizes?.length || product.colors?.length) {
+              setOptionProduct(product); setOptionSize(''); setOptionColor('');
+            } else addProductToCart(product);
+          }} disabled={product.ask_price || product.price == null}>
+            <ShoppingBag size={16} /> إضافة إلى السلة
+          </button>
         </div>
       </article>
     );
@@ -1085,6 +1162,8 @@ export default function App() {
   return (
     <div className="app" dir="rtl">
       <style>{`
+        .vyron-add-cart{width:100%;margin-top:13px;padding:11px;background:var(--gold);color:#111;border:0;display:flex;align-items:center;justify-content:center;gap:8px;font-weight:800;cursor:pointer}.vyron-add-cart:disabled{opacity:.45;cursor:not-allowed}
+        .vyron-cart-list{display:grid;gap:12px;margin:18px 0}.vyron-cart-row{display:flex;align-items:center;gap:12px;padding:12px;background:#171717;border:1px solid #333}.vyron-cart-row img{width:58px;height:58px;object-fit:cover}.vyron-cart-details{flex:1;min-width:0}.vyron-cart-details strong,.vyron-cart-details small{display:block}.vyron-cart-controls{display:flex;align-items:center;gap:8px}.vyron-cart-controls button{background:#292929;color:#fff;border:1px solid #555;padding:5px 10px;cursor:pointer}.vyron-checkout-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.vyron-checkout-grid label{display:grid;gap:6px}.vyron-checkout-grid input{width:100%;padding:12px;background:#111;color:#fff;border:1px solid #444}.vyron-cart-total{display:flex;justify-content:space-between;padding:14px 0;border-top:1px solid #555;font-weight:800}.vyron-cart-error{padding:10px;background:#4b2020;color:#ffdede;margin:10px 0}.vyron-cart-success{padding:12px;background:#173b27;color:#d5ffe2;margin:10px 0}@media(max-width:600px){.vyron-checkout-grid{grid-template-columns:1fr}.vyron-cart-row{flex-wrap:wrap}}
         .vyron-status{padding:25px 15px;text-align:center;color:#aaa;font-size:13px;background:#101010;border:1px solid rgba(255,255,255,.08);margin-top:15px;overflow-wrap:anywhere;line-height:1.9}
         .vyron-status button,.vyron-admin-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;margin-top:12px;padding:10px 15px;color:#111;background:var(--gold);border:0;font-weight:800;cursor:pointer}
         .vyron-subcategories{display:flex;flex-wrap:wrap;gap:10px;margin:-15px 0 25px}
@@ -1229,8 +1308,8 @@ export default function App() {
         <div className="header-left">
           <button className="icon-button" aria-label="البحث"
             onClick={() => setSearchOpen(!searchOpen)}><Search /></button>
-          <button className="cart-button" onClick={() => scrollTo('cart-info')} aria-label="السلة">
-            <ShoppingBag /><span>السلة</span>
+          <button className="cart-button" onClick={() => setCartOpen(true)} aria-label="السلة">
+            <ShoppingBag /><span>السلة ({cartCount})</span>
           </button>
           {!authLoading && (
             isStaff
@@ -1451,6 +1530,57 @@ export default function App() {
           <span>© 2026 VYRON STORE — جميع الحقوق محفوظة</span><span>صُنع للأناقة.</span>
         </div>
       </footer>
+
+      {optionProduct && (
+        <div className="vyron-modal-backdrop" onClick={() => setOptionProduct(null)}>
+          <div className="vyron-modal" onClick={(e) => e.stopPropagation()}>
+            <button className="vyron-secondary-btn" onClick={() => setOptionProduct(null)}>إغلاق</button>
+            <h2>اختر خيارات المنتج</h2><h3>{optionProduct.name}</h3>
+            {optionProduct.sizes?.length > 0 && <label>المقاس<select value={optionSize} onChange={(e) => setOptionSize(e.target.value)}><option value="">اختر المقاس</option>{optionProduct.sizes.map((v) => <option key={v} value={v}>{v}</option>)}</select></label>}
+            {optionProduct.colors?.length > 0 && <label>اللون<select value={optionColor} onChange={(e) => setOptionColor(e.target.value)}><option value="">اختر اللون</option>{optionProduct.colors.map((v) => <option key={v} value={v}>{v}</option>)}</select></label>}
+            <button className="vyron-admin-btn" onClick={() => { if ((optionProduct.sizes?.length && !optionSize) || (optionProduct.colors?.length && !optionColor)) return; addProductToCart(optionProduct, optionSize, optionColor); }}>إضافة للسلة</button>
+          </div>
+        </div>
+      )}
+
+      {cartOpen && (
+        <div className="vyron-modal-backdrop" onClick={() => setCartOpen(false)}>
+          <div className="vyron-modal" onClick={(e) => e.stopPropagation()}>
+            <button className="vyron-secondary-btn" onClick={() => setCartOpen(false)}>إغلاق</button>
+            <h2><ShoppingBag size={20} /> سلة التسوق ({cartCount})</h2>
+            {checkoutError && <div className="vyron-cart-error">{checkoutError}</div>}
+            {checkoutSuccess && <div className="vyron-cart-success">{checkoutSuccess}</div>}
+            {!cart.length ? <p>السلة فارغة حالياً.</p> : <>
+              <div className="vyron-cart-list">{cart.map((item) => <div className="vyron-cart-row" key={item.key}>
+                {item.image_url && <img src={item.image_url} alt={item.product_name} />}
+                <div className="vyron-cart-details"><strong>{item.product_name}</strong><small>{item.size ? `المقاس: ${item.size} ` : ''}{item.color ? `اللون: ${item.color}` : ''}</small><small>{formatPrice(item.unit_price)} × {item.quantity}</small></div>
+                <div className="vyron-cart-controls"><button onClick={() => changeCartQuantity(item.key, -1)}>−</button><b>{item.quantity}</b><button onClick={() => changeCartQuantity(item.key, 1)}>+</button><button onClick={() => removeCartItem(item.key)}>×</button></div>
+              </div>)}</div>
+              <div className="vyron-cart-total"><span>الإجمالي</span><strong>{formatPrice(cartTotal)}</strong></div>
+              <button className="vyron-admin-btn" onClick={() => { setCartOpen(false); setCheckoutOpen(true); }}>إتمام الطلب</button>
+            </>}
+          </div>
+        </div>
+      )}
+
+      {checkoutOpen && (
+        <div className="vyron-modal-backdrop" onClick={() => !checkoutLoading && setCheckoutOpen(false)}>
+          <div className="vyron-modal" onClick={(e) => e.stopPropagation()}>
+            <h2>إتمام الطلب</h2>
+            {checkoutError && <div className="vyron-cart-error">{checkoutError}</div>}
+            <form className="vyron-form" onSubmit={submitPublicOrder}>
+              <div className="vyron-checkout-grid">
+                <label>الاسم الكامل<input required maxLength="120" value={checkoutForm.customer_name} onChange={(e) => setCheckoutForm({ ...checkoutForm, customer_name: e.target.value })} /></label>
+                <label>رقم الهاتف<input required type="tel" maxLength="30" value={checkoutForm.phone} onChange={(e) => setCheckoutForm({ ...checkoutForm, phone: e.target.value })} /></label>
+                <label>المحافظة<input required maxLength="100" value={checkoutForm.governorate} onChange={(e) => setCheckoutForm({ ...checkoutForm, governorate: e.target.value })} /></label>
+                <label>المنطقة<input required maxLength="150" value={checkoutForm.area} onChange={(e) => setCheckoutForm({ ...checkoutForm, area: e.target.value })} /></label>
+              </div>
+              <p>تُحفظ بيانات الطلب أولاً في المتجر. بعد نجاح الحفظ يمكن فتح واتساب لإرسال التفاصيل يدوياً.</p>
+              <div className="vyron-form-actions"><button className="vyron-admin-btn" disabled={checkoutLoading}>{checkoutLoading ? 'جارٍ حفظ الطلب...' : 'تأكيد وحفظ الطلب'}</button><button type="button" className="vyron-secondary-btn" disabled={checkoutLoading} onClick={() => setCheckoutOpen(false)}>رجوع</button></div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* تسجيل الدخول */}
       {loginOpen && (
