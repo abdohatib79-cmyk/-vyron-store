@@ -29,6 +29,7 @@ export async function onRequestPost({ request, env }) {
     }
 
     if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) {
+      console.error("Supabase environment variables are missing");
       return response(500, { success: false });
     }
 
@@ -65,6 +66,13 @@ export async function onRequestPost({ request, env }) {
     );
 
     if (!result.ok) {
+      const errorText = await result.text();
+
+      console.error("Supabase RPC error:", {
+        status: result.status,
+        details: errorText.slice(0, 1000),
+      });
+
       return response(502, {
         success: false,
         message: "تعذر التحقق من الطلب حالياً",
@@ -82,7 +90,10 @@ export async function onRequestPost({ request, env }) {
     }
 
     return response(200, { success: true, order });
-  } catch {
+
+  } catch (error) {
+    console.error("Track order function error:", error.message);
+
     return response(400, {
       success: false,
       message: "تعذر معالجة الطلب",
