@@ -375,10 +375,8 @@ export default function App() {
 
   const selectedCategoryIds = useMemo(() => {
     if (!selectedCategory) return [];
-    const childIds = allCategories
-      .filter((item) => item.parent_id === selectedCategory && item.visible)
-      .map((item) => item.id);
-    return [selectedCategory, ...childIds];
+    // لا نضم منتجات الفروع إلى القسم الرئيسي؛ كل فرع يعرض منتجاته فقط.
+    return [selectedCategory];
   }, [selectedCategory, allCategories]);
 
   const searchedProducts = useMemo(() => {
@@ -1039,8 +1037,14 @@ export default function App() {
   const deleteSupplier = async (supplier) => {
     if (!isStaff || !window.confirm(`هل تريد حذف المورد "${supplier.name}"؟`)) return;
     const { error } = await supabase.from('suppliers').delete().eq('id', supplier.id);
-    if (error) setAdminError(`تعذر حذف المورد: ${getErrorMessage(error)}`);
-    else {
+    if (error) {
+      const message = `${error.message || ''} ${error.details || ''}`.toLowerCase();
+      if (error.code === '23503' || message.includes('foreign key') || message.includes('supplier_purchases')) {
+        setAdminError('لا يمكن حذف هذا المورد لأنه مرتبط بسجلات مشتريات. يمكنك تعديل بياناته أو الاحتفاظ به دون حذف.');
+      } else {
+        setAdminError(`تعذر حذف المورد: ${getErrorMessage(error)}`);
+      }
+    } else {
       setAdminMessage('تم حذف المورد.');
       await loadAdminData();
     }
@@ -1550,13 +1554,13 @@ export default function App() {
 
           {selectedCategory && (
             <div className="vyron-subcategories">
-              <button className="vyron-clear-category" onClick={clearCategory}>عرض كل المنتجات</button>
-              {selectedSubcategories.map((sub) => (
+              <button className="vyron-clear-category" onClick={clearCategory}>العودة إلى جميع الأقسام</button>
+              {selectedSubcategories.length > 0 ? selectedSubcategories.map((sub) => (
                 <button className="vyron-subcategory" key={sub.id}
                   onClick={() => { setSelectedCategory(sub.id); scrollTo('new-arrivals'); }}>
                   {sub.name}
                 </button>
-              ))}
+              )) : <div className="vyron-status">لا توجد فروع ظاهرة لهذا القسم حالياً.</div>}
             </div>
           )}
         </section>
@@ -1584,7 +1588,11 @@ export default function App() {
             {selectedCategory && <button className="vyron-section-action" onClick={clearCategory}>عرض الكل</button>}
           </div>
 
-          {productsLoading ? <div className="vyron-status">جارٍ تحميل المنتجات...</div>
+          {selectedCategoryData && !selectedCategoryData.parent_id && selectedSubcategories.length > 0
+            ? <div className="vyron-status">اختر أحد الفروع أعلاه لعرض منتجاته.</div>
+            : selectedCategoryData && !selectedCategoryData.parent_id && selectedSubcategories.length === 0
+              ? <div className="vyron-status">لا توجد فروع لهذا القسم حالياً، يرجى مراجعة الأقسام لاحقاً.</div>
+              : productsLoading ? <div className="vyron-status">جارٍ تحميل المنتجات...</div>
             : productsError ? <div className="vyron-status">{productsError}
               <br /><button onClick={refreshData} disabled={refreshing}>إعادة المحاولة</button>
             </div>
