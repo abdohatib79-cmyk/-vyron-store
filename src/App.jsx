@@ -10,8 +10,13 @@ import {
 import { supabase } from './supabase.js';
 
 const BUCKET = 'vyron-images';
-// ضع رقم واتساب المتجر بصيغة دولية دون + عند توفره، مثال: 9639XXXXXXXX
-const STORE_WHATSAPP = ''; 
+// توحيد خيارات المنتجات القديمة والجديدة سواء كانت نصاً أو مصفوفة.
+const normalizeProductOptions = (value) => {
+  const source = Array.isArray(value) ? value : value == null ? [] : [value];
+  return source.flatMap((entry) => String(entry ?? '').split(/[,،;؛\n\r]+/))
+    .map((item) => item.trim()).filter(Boolean)
+    .filter((item, index, all) => all.indexOf(item) === index);
+};
 
 const ORDER_STATUSES = {
   new: 'جديد',
@@ -92,6 +97,8 @@ export default function App() {
   const [selectedCategory, setSelectedCategory] = useState(null);
   const [banners, setBanners] = useState([]);
   const [adminBanners, setAdminBanners] = useState([]);
+  const [storeSettings, setStoreSettings] = useState({ whatsapp_number: '', contact_url: '', social_links: {} });
+  const [settingsForm, setSettingsForm] = useState({ whatsapp_number: '', contact_url: '' });
 
   const [categoriesLoading, setCategoriesLoading] = useState(true);
   const [productsLoading, setProductsLoading] = useState(true);
@@ -165,7 +172,7 @@ export default function App() {
     setProductsError('');
 
     try {
-      const [categoryResult, productResult, bannerResult] = await Promise.all([
+      const [categoryResult, productResult, bannerResult, settingsResult] = await Promise.all([
         supabase.from('categories')
           .select('id,parent_id,name,image_url,sort_order,visible')
           .eq('visible', true)
@@ -180,7 +187,8 @@ export default function App() {
           .eq('visible', true)
           .order('created_at', { ascending: false }),
         supabase.from('banners').select('*')
-          .eq('visible', true).order('sort_order', { ascending: true })
+          .eq('visible', true).order('sort_order', { ascending: true }),
+        supabase.from('store_settings').select('whatsapp_number,social_links').eq('id', 1).maybeSingle()
       ]);
 
       if (categoryResult.error) {
@@ -203,6 +211,18 @@ export default function App() {
         setBanners([]);
       } else {
         setBanners(bannerResult.data || []);
+      }
+
+      if (settingsResult.error) {
+        console.error('Store settings loading error:', settingsResult.error);
+      } else if (settingsResult.data) {
+        const nextSettings = {
+          whatsapp_number: settingsResult.data.whatsapp_number || '',
+          contact_url: settingsResult.data.social_links?.contact_url || '',
+          social_links: settingsResult.data.social_links || {}
+        };
+        setStoreSettings(nextSettings);
+        setSettingsForm(nextSettings);
       }
     } catch (error) {
       const message = getErrorMessage(error);
@@ -392,6 +412,8 @@ export default function App() {
   );
 
   const getProductPrice = (product) => Number(isDiscountActive(product) ? product.discount_price : product.price);
+  const getProductSizes = (product) => normalizeProductOptions(product.sizes);
+  const getProductColors = (product) => normalizeProductOptions(product.colors);
   const cartTotal = cart.reduce((sum, item) => sum + item.unit_price * item.quantity, 0);
   const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
 
@@ -439,7 +461,8 @@ export default function App() {
       setCart([]);
       setCheckoutOpen(false);
       setCartOpen(false);
-      if (STORE_WHATSAPP) window.open(`https://wa.me/${STORE_WHATSAPP}?text=${encodeURIComponent(message)}`, '_blank', 'noopener,noreferrer');
+      const whatsapp = (storeSettings.whatsapp_number || '').replace(/[^0-9]/g, '');
+      if (whatsapp) window.open(`https://wa.me/${whatsapp}?text=${encodeURIComponent(message)}`, '_blank', 'noopener,noreferrer');
       else console.info('رقم واتساب المتجر غير مضبوط:', message);
       await loadAdminData();
     } catch (error) {
@@ -650,6 +673,32 @@ export default function App() {
     setSaving(false);
   };
 
+  const saveStoreSettings = async (event) => {
+    event.preventDefault();
+    if (!isOwner) return;
+    setSaving(true);
+    clearMessages();
+    const whatsapp = settingsForm.whatsapp_number.trim().replace(/[^0-9]/g, '');
+    const contactUrl = settingsForm.contact_url.trim();
+    if (contactUrl && !/^https?:\/\//i.test(contactUrl)) {
+      setAdminError('رابط التواصل يجب أن يبدأ بـ https:// أو http://');
+      setSaving(false);
+      return;
+    }
+    const { error } = await supabase.from('store_settings').update({
+      whatsapp_number: whatsapp,
+      social_links: { ...(storeSettings.social_links || {}), contact_url: contactUrl }
+    }).eq('id', 1);
+    if (error) setAdminError(`تعذر حفظ إعدادات التواصل: ${getErrorMessage(error)}`);
+    else {
+      const updated = { whatsapp_number: whatsapp, contact_url: contactUrl, social_links: { ...(storeSettings.social_links || {}), contact_url: contactUrl } };
+      setStoreSettings(updated);
+      setSettingsForm(updated);
+      setAdminMessage('تم حفظ إعدادات التواصل بنجاح.');
+    }
+    setSaving(false);
+  };
+
   const deleteCategory = async (category) => {
     if (!isOwner || !window.confirm(`هل تريد حذف القسم "${category.name}"؟`)) return;
     const { error } = await supabase.from('categories').delete().eq('id', category.id);
@@ -690,8 +739,8 @@ export default function App() {
       image_url: product.image_url || '',
       price: product.price ?? '',
       ask_price: product.ask_price ?? false,
-      sizes: (product.sizes || []).join(', '),
-      colors: (product.colors || []).join(', '),
+      sizes: normalizeProductOptions(product.sizes).join(', '),
+      colors: normalizeProductOptions(product.colors).join(', '),
       purchase_price: product.purchase_price ?? 0,
       extra_cost: product.extra_cost ?? 0,
       discount_active: product.discount_active ?? false,
@@ -716,7 +765,7 @@ export default function App() {
       return;
     }
 
-    const parseList = (value) => value.split(',').map((item) => item.trim()).filter(Boolean);
+    const parseList = (value) => normalizeProductOptions(value);
 
     const payload = {
       category_id: productForm.category_id || null,
@@ -1208,12 +1257,12 @@ export default function App() {
                 <strong>{formatPrice(currentPrice)}</strong>
               </>}
           </div>
-          {product.sizes?.length > 0 &&
-            <div className="vyron-product-options"><span>المقاسات:</span>{product.sizes.slice(0, 5).join(' - ')}</div>}
-          {product.colors?.length > 0 &&
-            <div className="vyron-product-options"><span>الألوان:</span>{product.colors.slice(0, 4).join(' - ')}</div>}
+          {getProductSizes(product).length > 0 &&
+            <div className="vyron-product-options"><span>المقاسات:</span>{getProductSizes(product).slice(0, 5).join(' - ')}</div>}
+          {getProductColors(product).length > 0 &&
+            <div className="vyron-product-options"><span>الألوان:</span>{getProductColors(product).slice(0, 4).join(' - ')}</div>}
           <button type="button" className="vyron-add-cart" onClick={() => {
-            if (product.sizes?.length || product.colors?.length) {
+            if (getProductSizes(product).length || getProductColors(product).length) {
               setOptionProduct(product); setOptionSize(''); setOptionColor('');
             } else addProductToCart(product);
           }} disabled={product.ask_price || product.price == null}>
@@ -1583,13 +1632,15 @@ export default function App() {
             <a href="#new-arrivals">المنتجات</a><a href="#offers">العروض</a>
           </div>
           <div className="footer-links" id="cart-info">
-            <h4>خدمة العملاء</h4><p>سيتم إضافة وسائل التواصل الرسمية هنا.</p><span>تابعنا قريباً</span>
+            <h4>خدمة العملاء</h4>
+            {storeSettings.contact_url ? <a href={storeSettings.contact_url} target="_blank" rel="noreferrer">تواصل معنا</a> : <p>يسعدنا خدمتك.</p>}
+            {storeSettings.whatsapp_number && <a href={`https://wa.me/${storeSettings.whatsapp_number.replace(/[^0-9]/g, '')}`} target="_blank" rel="noreferrer">واتساب المتجر</a>}
           </div>
           <div className="footer-social">
             <h4>تابع VYRON</h4>
             <div className="social-icons">
               <a href="#footer" aria-label="Instagram"><Instagram /></a>
-              <a href="#footer" aria-label="WhatsApp"><MessageCircle /></a>
+              {storeSettings.whatsapp_number && <a href={`https://wa.me/${storeSettings.whatsapp_number.replace(/[^0-9]/g, '')}`} target="_blank" rel="noreferrer" aria-label="WhatsApp"><MessageCircle /></a>}
             </div>
           </div>
         </div>
@@ -1603,9 +1654,9 @@ export default function App() {
           <div className="vyron-modal" onClick={(e) => e.stopPropagation()}>
             <button className="vyron-secondary-btn" onClick={() => setOptionProduct(null)}>إغلاق</button>
             <h2>اختر خيارات المنتج</h2><h3>{optionProduct.name}</h3>
-            {optionProduct.sizes?.length > 0 && <label>المقاس<select value={optionSize} onChange={(e) => setOptionSize(e.target.value)}><option value="">اختر المقاس</option>{optionProduct.sizes.map((v) => <option key={v} value={v}>{v}</option>)}</select></label>}
-            {optionProduct.colors?.length > 0 && <label>اللون<select value={optionColor} onChange={(e) => setOptionColor(e.target.value)}><option value="">اختر اللون</option>{optionProduct.colors.map((v) => <option key={v} value={v}>{v}</option>)}</select></label>}
-            <button className="vyron-admin-btn" onClick={() => { if ((optionProduct.sizes?.length && !optionSize) || (optionProduct.colors?.length && !optionColor)) return; addProductToCart(optionProduct, optionSize, optionColor); }}>إضافة للسلة</button>
+            {getProductSizes(optionProduct).length > 0 && <label>المقاس<select value={optionSize} onChange={(e) => setOptionSize(e.target.value)}><option value="">اختر المقاس</option>{getProductSizes(optionProduct).map((v) => <option key={v} value={v}>{v}</option>)}</select></label>}
+            {getProductColors(optionProduct).length > 0 && <label>اللون<select value={optionColor} onChange={(e) => setOptionColor(e.target.value)}><option value="">اختر اللون</option>{getProductColors(optionProduct).map((v) => <option key={v} value={v}>{v}</option>)}</select></label>}
+            <button className="vyron-admin-btn" onClick={() => { if ((getProductSizes(optionProduct).length && !optionSize) || (getProductColors(optionProduct).length && !optionColor)) return; addProductToCart(optionProduct, optionSize, optionColor); }}>إضافة للسلة</button>
           </div>
         </div>
       )}
@@ -1733,6 +1784,10 @@ export default function App() {
                     onClick={() => { setAdminTab('partners'); clearMessages(); }}>
                     <Users size={15} /> إدارة الشركاء
                   </button>
+                  <button className={`vyron-tab ${adminTab === 'settings' ? 'active' : ''}`}
+                    onClick={() => { setAdminTab('settings'); setSettingsForm(storeSettings); clearMessages(); }}>
+                    <Phone size={15} /> إعدادات التواصل
+                  </button>
                 </>
               )}
             </div>
@@ -1740,6 +1795,29 @@ export default function App() {
             {adminError && <div className="vyron-error" style={{ marginBottom: 12 }}>{adminError}</div>}
             {adminMessage && <div className="vyron-success" style={{ marginBottom: 12 }}>{adminMessage}</div>}
             {uploading && <div className="vyron-success" style={{ marginBottom: 12 }}>جارٍ رفع الصورة...</div>}
+
+            {/* إعدادات التواصل */}
+            {adminTab === 'settings' && isOwner && (
+              <section className="vyron-admin-section">
+                <div className="vyron-admin-toolbar"><h3>إعدادات التواصل مع الزبائن</h3></div>
+                <form className="vyron-form" onSubmit={saveStoreSettings}>
+                  <label>رقم واتساب استقبال الطلبات (رمز الدولة ثم الرقم، دون +)
+                    <input inputMode="numeric" value={settingsForm.whatsapp_number}
+                      onChange={(e) => setSettingsForm({ ...settingsForm, whatsapp_number: e.target.value })}
+                      placeholder="مثال: 9639XXXXXXXX" />
+                  </label>
+                  <label>رابط «تواصل معنا» (اختياري)
+                    <input type="url" value={settingsForm.contact_url}
+                      onChange={(e) => setSettingsForm({ ...settingsForm, contact_url: e.target.value })}
+                      placeholder="https://..." />
+                  </label>
+                  <small>إذا تركت رابط التواصل فارغاً فلن يظهر زر للزبائن.</small>
+                  <div className="vyron-form-actions">
+                    <button className="vyron-admin-btn" disabled={saving}><Save size={15} />{saving ? 'جارٍ الحفظ...' : 'حفظ الإعدادات'}</button>
+                  </div>
+                </form>
+              </section>
+            )}
 
             {/* الطلبات */}
             {adminTab === 'orders' && (
@@ -2259,12 +2337,12 @@ export default function App() {
                 <input type="number" min="0" step="0.01" value={productForm.extra_cost}
                   onChange={(e) => setProductForm({ ...productForm, extra_cost: e.target.value })} />
               </label>
-              <label>المقاسات (افصل بينها بفاصلة)
+              <label>المقاسات (افصل بينها بفاصلة أو فاصلة عربية)
                 <input value={productForm.sizes}
                   onChange={(e) => setProductForm({ ...productForm, sizes: e.target.value })}
                   placeholder="S, M, L, XL" />
               </label>
-              <label>الألوان (افصل بينها بفاصلة)
+              <label>الألوان (افصل بينها بفاصلة أو فاصلة عربية)
                 <input value={productForm.colors}
                   onChange={(e) => setProductForm({ ...productForm, colors: e.target.value })}
                   placeholder="أسود, أبيض, رمادي" />
