@@ -65,9 +65,9 @@ const emptySupplier = {
 };
 
 const emptyPurchase = {
-  supplier_id: '', product_name: '', quantity: '1',
-  unit_purchase_price: '', purchased_at: new Date().toISOString().slice(0, 10),
-  notes: ''
+  supplier_id: '', product_id: '', product_name: '', quantity: '1',
+  unit_purchase_price: '', extra_cost_total: '0',
+  purchased_at: new Date().toISOString().slice(0, 10), notes: ''
 };
 
 export default function App() {
@@ -139,6 +139,10 @@ export default function App() {
   const [orderItems, setOrderItems] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
   const [purchases, setPurchases] = useState([]);
+  const [stockMovements, setStockMovements] = useState([]);
+  const [internalSales, setInternalSales] = useState([]);
+  const [saleForm, setSaleForm] = useState({ product_id: '', quantity: '1', unit_sale_price: '', notes: '' });
+  const [stockAdjustForm, setStockAdjustForm] = useState({ product_id: '', quantity_change: '', notes: '' });
   const [staffProfiles, setStaffProfiles] = useState([]);
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [supplierSubTab, setSupplierSubTab] = useState('suppliers');
@@ -219,7 +223,7 @@ export default function App() {
 
     const [
       categoryResult, productResult, bannerResult,
-      orderResult, supplierResult, purchaseResult, profileResult
+      orderResult, supplierResult, purchaseResult, profileResult, movementResult, salesResult
     ] = await Promise.all([
       supabase.from('categories').select('*').order('sort_order', { ascending: true }),
       supabase.from('products').select('*').order('created_at', { ascending: false }),
@@ -231,7 +235,9 @@ export default function App() {
       supabase.from('supplier_purchases').select('*').order('purchased_at', { ascending: false }),
       isOwner
         ? supabase.from('profiles').select('id,full_name,role,active').order('created_at', { ascending: true })
-        : Promise.resolve({ data: [], error: null })
+        : Promise.resolve({ data: [], error: null }),
+      supabase.from('stock_movements').select('*').order('created_at', { ascending: false }).limit(100),
+      supabase.from('internal_sales').select('*').order('created_at', { ascending: false }).limit(100)
     ]);
 
     if (categoryResult.error) errors.push(`الأقسام: ${getErrorMessage(categoryResult.error)}`);
@@ -275,6 +281,11 @@ export default function App() {
 
     if (profileResult.error) errors.push(`حسابات الشركاء: ${getErrorMessage(profileResult.error)}`);
     else if (isOwner) setStaffProfiles(profileResult.data || []);
+
+    if (movementResult.error) errors.push(`حركات المخزون: ${getErrorMessage(movementResult.error)}`);
+    else setStockMovements(movementResult.data || []);
+    if (salesResult.error) errors.push(`المبيعات الداخلية: ${getErrorMessage(salesResult.error)}`);
+    else setInternalSales(salesResult.data || []);
 
     setAdminError(errors.join(' | '));
   };
@@ -986,7 +997,7 @@ export default function App() {
     }
   };
 
-  // مشتريات الموردين
+  // مشتريات الموردين: كل عملية شراء جديدة مرتبطة بمنتج وتزيد المخزون عبر trigger قاعدة البيانات.
   const openNewPurchase = (supplier = null) => {
     setEditingPurchase(null);
     setPurchaseForm({
@@ -999,12 +1010,16 @@ export default function App() {
   };
 
   const openEditPurchase = (purchase) => {
+    if (purchase.product_id) {
+      setAdminError('هذه العملية مرتبطة بالمخزون ولا يمكن تعديلها؛ سجّل حركة تصحيحية بدلاً منها.');
+      return;
+    }
     setEditingPurchase(purchase);
     setPurchaseForm({
-      supplier_id: purchase.supplier_id || '',
-      product_name: purchase.product_name || '',
-      quantity: String(purchase.quantity ?? 1),
+      supplier_id: purchase.supplier_id || '', product_id: '',
+      product_name: purchase.product_name || '', quantity: String(purchase.quantity ?? 1),
       unit_purchase_price: String(purchase.unit_purchase_price ?? ''),
+      extra_cost_total: String(purchase.extra_cost_total ?? 0),
       purchased_at: purchase.purchased_at || new Date().toISOString().slice(0, 10),
       notes: purchase.notes || ''
     });
@@ -1020,39 +1035,39 @@ export default function App() {
 
     const quantity = Number(purchaseForm.quantity);
     const unitPrice = Number(purchaseForm.unit_purchase_price);
+    const extraCost = Number(purchaseForm.extra_cost_total || 0);
+    const selectedProduct = adminProducts.find((item) => item.id === purchaseForm.product_id);
+    const productName = selectedProduct?.name || purchaseForm.product_name.trim();
 
-    if (!purchaseForm.supplier_id || !purchaseForm.product_name.trim()) {
-      setAdminError('اختر المورد واكتب اسم المنتج.');
+    if (!purchaseForm.supplier_id || !productName || (!editingPurchase && !purchaseForm.product_id)) {
+      setAdminError('اختر المورد والمنتج من قائمة منتجات المتجر.');
       setSaving(false);
       return;
     }
-    if (!Number.isInteger(quantity) || quantity <= 0 ||
-      !Number.isFinite(unitPrice) || unitPrice < 0) {
-      setAdminError('تحقق من الكمية وسعر الشراء.');
+    if (!Number.isInteger(quantity) || quantity <= 0 || !Number.isFinite(unitPrice) || unitPrice < 0 || !Number.isFinite(extraCost) || extraCost < 0) {
+      setAdminError('تحقق من الكمية وسعر الشراء والتكاليف الإضافية.');
       setSaving(false);
       return;
     }
 
     const payload = {
       supplier_id: purchaseForm.supplier_id,
-      product_name: purchaseForm.product_name.trim(),
+      product_id: purchaseForm.product_id || null,
+      product_name: productName,
       quantity,
       unit_purchase_price: unitPrice,
+      extra_cost_total: extraCost,
       purchased_at: purchaseForm.purchased_at,
       notes: purchaseForm.notes.trim()
     };
 
     const result = editingPurchase
-      ? await supabase.from('supplier_purchases')
-        .update(payload).eq('id', editingPurchase.id)
-      : await supabase.from('supplier_purchases').insert({
-        ...payload,
-        created_by: session?.user?.id
-      });
+      ? await supabase.from('supplier_purchases').update(payload).eq('id', editingPurchase.id)
+      : await supabase.from('supplier_purchases').insert({ ...payload, created_by: session?.user?.id });
 
     if (result.error) setAdminError(`تعذر حفظ المشتريات: ${getErrorMessage(result.error)}`);
     else {
-      setAdminMessage('تم حفظ سجل المشتريات.');
+      setAdminMessage(editingPurchase ? 'تم تحديث سجل الشراء القديم.' : 'تم تسجيل الشراء وإضافة الكمية إلى المخزون.');
       setPurchaseFormOpen(false);
       await loadAdminData();
     }
@@ -1060,14 +1075,66 @@ export default function App() {
   };
 
   const deletePurchase = async (purchase) => {
-    if (!isStaff || !window.confirm('هل تريد حذف سجل عملية الشراء؟')) return;
-    const { error } = await supabase.from('supplier_purchases')
-      .delete().eq('id', purchase.id);
+    if (!isStaff || purchase.product_id) {
+      setAdminError('لا يمكن حذف عملية شراء مرتبطة بالمخزون؛ استخدم حركة تصحيحية.');
+      return;
+    }
+    if (!window.confirm('هل تريد حذف سجل عملية الشراء القديمة؟')) return;
+    const { error } = await supabase.from('supplier_purchases').delete().eq('id', purchase.id);
     if (error) setAdminError(`تعذر حذف عملية الشراء: ${getErrorMessage(error)}`);
     else {
-      setAdminMessage('تم حذف سجل المشتريات.');
+      setAdminMessage('تم حذف سجل المشتريات القديم.');
       await loadAdminData();
     }
+  };
+
+  const createInternalSale = async (event) => {
+    event.preventDefault();
+    if (!isStaff) return;
+    clearMessages();
+    const qty = Number(saleForm.quantity);
+    const price = Number(saleForm.unit_sale_price);
+    if (!saleForm.product_id || !Number.isInteger(qty) || qty < 1 || !Number.isFinite(price) || price < 0) {
+      setAdminError('اختر المنتج وتأكد من الكمية وسعر البيع.');
+      return;
+    }
+    setSaving(true);
+    const { data, error } = await supabase.rpc('create_internal_sale', {
+      p_items: [{ product_id: saleForm.product_id, quantity: qty, unit_sale_price: price }],
+      p_notes: saleForm.notes.trim() || null
+    });
+    if (error) setAdminError(`تعذر تسجيل البيع: ${getErrorMessage(error)}`);
+    else {
+      setAdminMessage(`تم تسجيل البيع. الإجمالي ${formatPrice(data?.total)} — الربح ${formatPrice(data?.profit)}.`);
+      setSaleForm({ product_id: '', quantity: '1', unit_sale_price: '', notes: '' });
+      await loadAdminData();
+      await loadStoreData();
+    }
+    setSaving(false);
+  };
+
+  const adjustStock = async (event) => {
+    event.preventDefault();
+    if (!isStaff) return;
+    const qty = Number(stockAdjustForm.quantity_change);
+    if (!stockAdjustForm.product_id || !Number.isInteger(qty) || qty === 0 || !stockAdjustForm.notes.trim()) {
+      setAdminError('اختر المنتج وأدخل كمية موجبة للزيادة أو سالبة للنقصان مع سبب الحركة.');
+      return;
+    }
+    setSaving(true);
+    const { error } = await supabase.rpc('adjust_product_stock', {
+      p_product_id: stockAdjustForm.product_id,
+      p_quantity_change: qty,
+      p_notes: stockAdjustForm.notes.trim()
+    });
+    if (error) setAdminError(`تعذر تعديل المخزون: ${getErrorMessage(error)}`);
+    else {
+      setAdminMessage('تم تحديث المخزون وتسجيل حركة التعديل.');
+      setStockAdjustForm({ product_id: '', quantity_change: '', notes: '' });
+      await loadAdminData();
+      await loadStoreData();
+    }
+    setSaving(false);
   };
 
   // إدارة حسابات الشركاء: المدير فقط، ولا تعديل للدور
@@ -1643,6 +1710,14 @@ export default function App() {
                 onClick={() => { setAdminTab('suppliers'); clearMessages(); }}>
                 <TruckIcon size={15} /> الموردون والمشتريات
               </button>
+              <button className={`vyron-tab ${adminTab === 'inventory' ? 'active' : ''}`}
+                onClick={() => { setAdminTab('inventory'); clearMessages(); }}>
+                <Package size={15} /> المخزون
+              </button>
+              <button className={`vyron-tab ${adminTab === 'sales' ? 'active' : ''}`}
+                onClick={() => { setAdminTab('sales'); clearMessages(); }}>
+                <ShoppingBag size={15} /> المبيعات الداخلية
+              </button>
 
               {isOwner && (
                 <>
@@ -1844,7 +1919,7 @@ export default function App() {
                         <table className="vyron-admin-table">
                           <thead><tr>
                             <th>المورد</th><th>المنتج</th><th>الكمية</th>
-                            <th>سعر الوحدة</th><th>الإجمالي</th><th>التاريخ</th><th>ملاحظات</th><th>الإجراءات</th>
+                            <th>سعر الوحدة</th><th>التكاليف الإضافية</th><th>الإجمالي</th><th>التاريخ</th><th>ملاحظات</th><th>الإجراءات</th>
                           </tr></thead>
                           <tbody>
                             {purchases.map((purchase) => {
@@ -1855,19 +1930,16 @@ export default function App() {
                                   <td>{purchase.product_name}</td>
                                   <td>{purchase.quantity}</td>
                                   <td>{formatPrice(purchase.unit_purchase_price)}</td>
-                                  <td>{formatPrice(Number(purchase.quantity) * Number(purchase.unit_purchase_price))}</td>
+                                  <td>{formatPrice(purchase.extra_cost_total || 0)}</td>
+                                  <td>{formatPrice(Number(purchase.quantity) * Number(purchase.unit_purchase_price) + Number(purchase.extra_cost_total || 0))}</td>
                                   <td>{purchase.purchased_at}</td>
                                   <td>{purchase.notes || '—'}</td>
-                                  <td><div className="vyron-row-actions">
-                                    <button className="vyron-small-action gold"
-                                      onClick={() => openEditPurchase(purchase)}>
-                                      <Pencil size={13} /> تعديل
-                                    </button>
-                                    <button className="vyron-small-action danger"
-                                      onClick={() => deletePurchase(purchase)}>
-                                      <Trash2 size={13} /> حذف
-                                    </button>
-                                  </div></td>
+                                  <td>{purchase.product_id
+                                    ? <span className="vyron-pill">مُرحّلة للمخزون — غير قابلة للتعديل</span>
+                                    : <div className="vyron-row-actions">
+                                      <button className="vyron-small-action gold" onClick={() => openEditPurchase(purchase)}><Pencil size={13} /> تعديل</button>
+                                      <button className="vyron-small-action danger" onClick={() => deletePurchase(purchase)}><Trash2 size={13} /> حذف</button>
+                                    </div>}</td>
                                 </tr>
                               );
                             })}
@@ -1876,6 +1948,64 @@ export default function App() {
                       </div>}
                   </>
                 )}
+              </>
+            )}
+
+            {/* المخزون وحركاته */}
+            {adminTab === 'inventory' && (
+              <>
+                <div className="vyron-admin-toolbar"><h3>المخزون الحالي</h3><span>إجمالي المنتجات: {adminProducts.length}</span></div>
+                <div className="vyron-admin-table-wrap">
+                  <table className="vyron-admin-table">
+                    <thead><tr><th>المنتج</th><th>الكمية المتوفرة</th><th>متوسط تكلفة القطعة</th><th>قيمة المخزون</th></tr></thead>
+                    <tbody>{adminProducts.map((product) => (
+                      <tr key={product.id}>
+                        <td>{product.name}</td>
+                        <td><strong>{Number(product.stock_quantity || 0)}</strong>{Number(product.stock_quantity || 0) <= 3 && <span className="vyron-pill off" style={{ marginRight: 8 }}>مخزون منخفض</span>}</td>
+                        <td>{formatPrice(product.stock_average_cost || 0)}</td>
+                        <td>{formatPrice(Number(product.stock_quantity || 0) * Number(product.stock_average_cost || 0))}</td>
+                      </tr>
+                    ))}</tbody>
+                  </table>
+                </div>
+                <div className="vyron-admin-toolbar" style={{ marginTop: 24 }}><h3>تعديل رصيد المخزون</h3></div>
+                <form className="vyron-form" onSubmit={adjustStock}>
+                  <label>المنتج<select required value={stockAdjustForm.product_id} onChange={(e) => setStockAdjustForm({ ...stockAdjustForm, product_id: e.target.value })}><option value="">اختر المنتج</option>{adminProducts.map((p) => <option key={p.id} value={p.id}>{p.name} — المتوفر {p.stock_quantity || 0}</option>)}</select></label>
+                  <label>الكمية (+ زيادة / - نقصان)<input required type="number" step="1" value={stockAdjustForm.quantity_change} onChange={(e) => setStockAdjustForm({ ...stockAdjustForm, quantity_change: e.target.value })} placeholder="مثال: 5 أو -2" /></label>
+                  <label>سبب التعديل<input required value={stockAdjustForm.notes} onChange={(e) => setStockAdjustForm({ ...stockAdjustForm, notes: e.target.value })} placeholder="جرد، تلف، كمية افتتاحية..." /></label>
+                  <div className="vyron-form-actions"><button className="vyron-admin-btn" disabled={saving}><Save size={15} /> حفظ حركة المخزون</button></div>
+                </form>
+                <div className="vyron-admin-toolbar" style={{ marginTop: 24 }}><h3>آخر حركات المخزون</h3></div>
+                <div className="vyron-admin-table-wrap"><table className="vyron-admin-table">
+                  <thead><tr><th>التاريخ</th><th>المنتج</th><th>نوع الحركة</th><th>الكمية</th><th>تكلفة الوحدة</th><th>ملاحظات</th></tr></thead>
+                  <tbody>{stockMovements.map((movement) => {
+                    const product = adminProducts.find((p) => p.id === movement.product_id);
+                    const labels = { purchase: 'شراء مورد', internal_sale: 'بيع داخلي', website_order: 'تسليم طلب موقع', adjustment: 'تعديل يدوي' };
+                    return <tr key={movement.id}><td>{new Date(movement.created_at).toLocaleString('ar')}</td><td>{product?.name || 'منتج محذوف'}</td><td>{labels[movement.movement_type] || movement.movement_type}</td><td>{movement.quantity_change > 0 ? `+${movement.quantity_change}` : movement.quantity_change}</td><td>{formatPrice(movement.unit_cost)}</td><td>{movement.notes || '—'}</td></tr>;
+                  })}</tbody>
+                </table></div>
+              </>
+            )}
+
+            {/* المبيعات الداخلية */}
+            {adminTab === 'sales' && (
+              <>
+                <div className="vyron-admin-toolbar"><h3>تسجيل مبيعة داخلية</h3><span>يتم خصم الكمية وحساب الربح تلقائياً</span></div>
+                <form className="vyron-form" onSubmit={createInternalSale}>
+                  <label>المنتج<select required value={saleForm.product_id} onChange={(e) => {
+                    const product = adminProducts.find((p) => p.id === e.target.value);
+                    setSaleForm({ ...saleForm, product_id: e.target.value, unit_sale_price: product?.price == null ? '' : String(product.price) });
+                  }}><option value="">اختر المنتج</option>{adminProducts.map((p) => <option key={p.id} value={p.id}>{p.name} — المتوفر {p.stock_quantity || 0}</option>)}</select></label>
+                  <label>الكمية<input required type="number" min="1" step="1" value={saleForm.quantity} onChange={(e) => setSaleForm({ ...saleForm, quantity: e.target.value })} /></label>
+                  <label>سعر بيع القطعة بالدولار<input required type="number" min="0" step="0.01" value={saleForm.unit_sale_price} onChange={(e) => setSaleForm({ ...saleForm, unit_sale_price: e.target.value })} /></label>
+                  <label>ملاحظات<input value={saleForm.notes} onChange={(e) => setSaleForm({ ...saleForm, notes: e.target.value })} /></label>
+                  <div className="vyron-form-actions"><button className="vyron-admin-btn" disabled={saving}><Save size={15} /> {saving ? 'جارٍ التسجيل...' : 'تسجيل البيع وخصم المخزون'}</button></div>
+                </form>
+                <div className="vyron-admin-toolbar" style={{ marginTop: 24 }}><h3>سجل المبيعات الداخلية</h3></div>
+                <div className="vyron-admin-table-wrap"><table className="vyron-admin-table">
+                  <thead><tr><th>التاريخ</th><th>إجمالي البيع</th><th>تكلفة البضاعة</th><th>الربح</th><th>ملاحظات</th></tr></thead>
+                  <tbody>{internalSales.map((sale) => <tr key={sale.id}><td>{new Date(sale.created_at).toLocaleString('ar')}</td><td>{formatPrice(sale.total_amount)}</td><td>{formatPrice(sale.cost_amount)}</td><td>{formatPrice(sale.profit_amount)}</td><td>{sale.notes || '—'}</td></tr>)}</tbody>
+                </table></div>
               </>
             )}
 
@@ -1978,12 +2108,13 @@ export default function App() {
                   ? <div className="vyron-empty-admin">لا توجد منتجات مضافة بعد.</div>
                   : <div className="vyron-admin-table-wrap">
                     <table className="vyron-admin-table">
-                      <thead><tr><th>المنتج</th><th>السعر</th><th>القسم</th><th>الحالة</th><th>الإجراءات</th></tr></thead>
+                      <thead><tr><th>المنتج</th><th>السعر</th><th>المخزون</th><th>القسم</th><th>الحالة</th><th>الإجراءات</th></tr></thead>
                       <tbody>
                         {adminProducts.map((product) => (
                           <tr key={product.id}>
                             <td>{product.name}</td>
                             <td>{product.ask_price ? 'استفسار' : formatPrice(isDiscountActive(product) ? product.discount_price : product.price)}</td>
+                            <td>{Number(product.stock_quantity || 0)} قطعة</td>
                             <td>{allCategories.find((c) => c.id === product.category_id)?.name || '—'}</td>
                             <td><span className={`vyron-pill ${product.visible ? '' : 'off'}`}>{product.visible ? 'ظاهر' : 'مخفي'}</span></td>
                             <td><div className="vyron-row-actions">
@@ -2292,9 +2423,16 @@ export default function App() {
                     <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}
                 </select>
               </label>
-              <label>اسم المنتج
-                <input required value={purchaseForm.product_name}
-                  onChange={(e) => setPurchaseForm({ ...purchaseForm, product_name: e.target.value })} />
+              <label>المنتج من منتجات المتجر
+                <select required={!editingPurchase} disabled={!!editingPurchase} value={purchaseForm.product_id}
+                  onChange={(e) => {
+                    const product = adminProducts.find((item) => item.id === e.target.value);
+                    setPurchaseForm({ ...purchaseForm, product_id: e.target.value, product_name: product?.name || '' });
+                  }}>
+                  <option value="">اختر المنتج</option>
+                  {adminProducts.map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}
+                </select>
+                {editingPurchase && <small>هذه عملية شراء قديمة غير مرتبطة بالمخزون.</small>}
               </label>
               <label>الكمية
                 <input required type="number" min="1" step="1" value={purchaseForm.quantity}
@@ -2303,6 +2441,10 @@ export default function App() {
               <label>سعر شراء القطعة بالدولار
                 <input required type="number" min="0" step="0.01" value={purchaseForm.unit_purchase_price}
                   onChange={(e) => setPurchaseForm({ ...purchaseForm, unit_purchase_price: e.target.value })} />
+              </label>
+              <label>التكاليف الإضافية الإجمالية بالدولار
+                <input type="number" min="0" step="0.01" value={purchaseForm.extra_cost_total}
+                  onChange={(e) => setPurchaseForm({ ...purchaseForm, extra_cost_total: e.target.value })} />
               </label>
               <label>تاريخ الشراء
                 <input required type="date" value={purchaseForm.purchased_at}
