@@ -972,3 +972,44 @@ button:focus-visible, a:focus-visible, input:focus-visible {
     transition-duration: .01ms !important;
   }
 }
+
+/* VYRON consolidated storefront enhancements */
+.vyron-product-title-button{background:none;border:0;color:inherit;text-align:right;font-weight:800;cursor:pointer;padding:0}
+.vyron-detail-link{display:block;width:100%;margin-top:8px;padding:8px 10px;background:transparent;border:1px solid rgba(198,166,106,.45);color:var(--gold);font-size:12px;cursor:pointer}
+.category-page-active{min-height:48vh;padding-top:34px}
+.vyron-order-list-products{display:grid;gap:5px;min-width:145px}
+.vyron-order-list-product{display:flex;align-items:center;gap:7px;min-width:0;color:#ddd;font-size:11px}
+.vyron-order-list-product img,.vyron-order-thumb-empty{width:34px;height:34px;flex:0 0 34px;object-fit:cover;border:1px solid #444;background:#171717;border-radius:4px}
+.vyron-order-thumb-empty{display:grid;place-items:center;color:#999}
+.vyron-order-list-product span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:145px}
+.vyron-order-list-products small{color:var(--gold)}
+.vyron-order-item-product{display:flex;align-items:center;gap:12px;min-width:0}
+.vyron-order-thumb{width:64px;height:64px;object-fit:cover;border:1px solid #444;border-radius:5px;flex:0 0 64px}
+.vyron-product-detail{max-width:560px;width:min(94vw,560px);max-height:90vh;overflow:auto}
+.vyron-detail-image{display:block;width:100%;max-height:340px;object-fit:contain;background:#090909;margin:14px 0;border:1px solid #333}
+.vyron-product-detail h2{font-size:23px;margin:12px 0;color:#fff}
+.vyron-product-detail p{color:#bbb;line-height:1.9;margin:10px 0}
+.vyron-product-detail>strong{display:block;color:var(--gold);font-size:19px;margin:12px 0}
+.vyron-detail-options{display:flex;gap:7px;flex-wrap:wrap;margin:9px 0}
+.vyron-detail-options span{padding:6px 10px;border:1px solid #555;color:#ddd;font-size:12px}
+.vyron-recent-card{display:grid;gap:8px;text-align:right;background:#141414;border:1px solid #333;color:#eee;padding:10px;cursor:pointer}
+.vyron-recent-card img{width:100%;aspect-ratio:1/1;object-fit:cover}
+@media(max-width:700px){.vyron-order-list-products{min-width:110px}.vyron-order-list-product img,.vyron-order-thumb-empty{width:28px;height:28px;flex-basis:28px}.vyron-order-thumb{width:54px;height:54px;flex-basis:54px}.vyron-order-item{align-items:center}.vyron-product-detail h2{font-size:19px}}
+
+/* VYRON storefront completion: custom requests and sizing guide */
+.vyron-design-cta{display:flex;align-items:center;justify-content:space-between;gap:24px;margin:38px auto;padding:30px clamp(18px,4vw,48px);width:min(1200px,92%);border:1px solid rgba(198,166,106,.34);background:linear-gradient(110deg,#101010,#191919 58%,#0c0c0c)}
+.vyron-design-cta h2{margin:7px 0;color:#fff;font-size:clamp(20px,3vw,30px)}
+.vyron-design-cta p,.vyron-muted{color:#aaa;line-height:1.8;margin:0}
+.vyron-design-cta .primary-button{white-space:nowrap}
+.vyron-size-guide{max-width:650px}
+.vyron-size-guide h2{color:#fff;margin:12px 0}
+.vyron-size-guide p,.vyron-size-guide small{color:#aaa;line-height:1.9}
+.vyron-size-guide .vyron-admin-table-wrap{margin:18px 0}
+.vyron-size-guide .vyron-admin-table td,.vyron-size-guide .vyron-admin-table th{text-align:center}
+.vyron-size-guide-link{display:inline-block;margin:8px 0 14px;padding:8px 13px;border:1px solid rgba(198,166,106,.55);background:transparent;color:var(--gold);cursor:pointer}
+@media(max-width:650px){.vyron-design-cta{align-items:stretch;flex-direction:column}.vyron-design-cta .primary-button{width:100%;justify-content:center}}
+.vyron-banner-slider{max-width:1100px;margin:0 auto}
+.vyron-banner-slider .vyron-banner-card{cursor:pointer;min-height:220px}
+.vyron-banner-slider .vyron-banner-card img{width:100%;max-height:440px;object-fit:cover;display:block}
+.vyron-banner-controls{display:flex;align-items:center;justify-content:center;gap:16px;margin-top:12px;color:#aaa}
+.vyron-banner-controls button{width:34px;height:34px;border:1px solid rgba(198,166,106,.5);background:#151515;color:var(--gold);font-size:22px;cursor:pointer}
