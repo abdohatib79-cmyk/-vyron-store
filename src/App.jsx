@@ -95,7 +95,15 @@ export default function App() {
   const [products, setProducts] = useState([]);
   const [adminProducts, setAdminProducts] = useState([]);
   const [selectedCategory, setSelectedCategory] = useState(null);
+  const [storePage, setStorePage] = useState('home');
+  const [recentlyViewed, setRecentlyViewed] = useState([]);
+  const [selectedProductDetail, setSelectedProductDetail] = useState(null);
+  const [sizeGuideOpen, setSizeGuideOpen] = useState(false);
+  const [designRequestOpen, setDesignRequestOpen] = useState(false);
+  const [designRequestError, setDesignRequestError] = useState('');
+  const [designRequest, setDesignRequest] = useState({ description: '', size: '', contact: '' });
   const [banners, setBanners] = useState([]);
+  const [activeBannerIndex, setActiveBannerIndex] = useState(0);
   const [adminBanners, setAdminBanners] = useState([]);
   const [storeSettings, setStoreSettings] = useState({ whatsapp_number: '', contact_url: '', social_links: {} });
   const [settingsForm, setSettingsForm] = useState({ whatsapp_number: '', contact_url: '' });
@@ -373,6 +381,20 @@ export default function App() {
     setRefreshing(false);
   };
 
+  const imageBanners = banners.filter((banner) => banner.image_url);
+
+  useEffect(() => {
+    if (imageBanners.length < 2) return undefined;
+    const timer = window.setInterval(() => {
+      setActiveBannerIndex((index) => (index + 1) % imageBanners.length);
+    }, 30000);
+    return () => window.clearInterval(timer);
+  }, [imageBanners.length]);
+
+  useEffect(() => {
+    if (activeBannerIndex >= imageBanners.length) setActiveBannerIndex(0);
+  }, [activeBannerIndex, imageBanners.length]);
+
   const selectedCategoryIds = useMemo(() => {
     if (!selectedCategory) return [];
     // لا نضم منتجات الفروع إلى القسم الرئيسي؛ كل فرع يعرض منتجاته فقط.
@@ -414,6 +436,19 @@ export default function App() {
   const getProductColors = (product) => normalizeProductOptions(product.colors);
   const cartTotal = cart.reduce((sum, item) => sum + item.unit_price * item.quantity, 0);
   const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
+
+  const openCategoryPage = (categoryId) => { setSelectedCategory(categoryId); setStorePage('category'); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+  const goHome = () => { setSelectedCategory(null); setStorePage('home'); setSearch(''); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+  const openProductDetail = (product) => { setSelectedProductDetail(product); setRecentlyViewed((old) => [product, ...old.filter((item) => item.id !== product.id)].slice(0, 8)); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+
+  const sendDesignRequest = () => {
+    const number = String(storeSettings.whatsapp_number || '').replace(/[^0-9]/g, '');
+    if (!number) { setDesignRequestError('رقم واتساب المتجر غير مضبوط حالياً. استخدم رابط التواصل أسفل الصفحة.'); return; }
+    const message = `مرحباً VYRON، أريد طلب تصميم أو قطعة غير موجودة في المتجر.\nالتفاصيل: ${designRequest.description || 'سأرسل صورة القطعة عبر واتساب'}\nالمقاس: ${designRequest.size || 'لم أحدد بعد'}\nرقم التواصل: ${designRequest.contact || 'نفس رقم واتساب'}`;
+    window.open(`https://wa.me/${number}?text=${encodeURIComponent(message)}`, '_blank', 'noopener,noreferrer');
+    setDesignRequestOpen(false);
+    setDesignRequestError('');
+  };
 
   const addProductToCart = (product, size = '', color = '') => {
     if (product.ask_price || product.price == null) {
@@ -1218,24 +1253,31 @@ export default function App() {
 
   const togglePartnerActive = async (partner) => {
     if (!isOwner || partner.role !== 'partner') return;
+    const nextActive = !partner.active;
     if (!window.confirm(
-      `هل تريد ${partner.active ? 'تعطيل' : 'تفعيل'} حساب ${partner.full_name || 'الشريك'}؟`
+      `هل تريد ${nextActive ? 'تفعيل' : 'تعطيل'} حساب ${partner.full_name || 'الشريك'}؟`
     )) return;
 
     setSaving(true);
     clearMessages();
 
-    const { error } = await supabase.from('profiles')
-      .update({ active: !partner.active })
-      .eq('id', partner.id)
-      .eq('role', 'partner');
+    try {
+      const { error } = await supabase.functions.invoke('manage-partner-status', {
+        body: { partner_id: partner.id, active: nextActive },
+      });
 
-    if (error) setAdminError(`تعذر تغيير حالة الحساب: ${getErrorMessage(error)}`);
-    else {
-      setAdminMessage('تم تحديث حالة حساب الشريك.');
+      if (error) {
+        setAdminError(`تعذر تغيير حالة الحساب: ${getErrorMessage(error)}`);
+        return;
+      }
+
+      setAdminMessage(`تم ${nextActive ? 'تفعيل' : 'تعطيل'} حساب الشريك وتسجيل العملية.`);
       await loadAdminData();
+    } catch (error) {
+      setAdminError(`تعذر تغيير حالة الحساب: ${getErrorMessage(error)}`);
+    } finally {
+      setSaving(false);
     }
-    setSaving(false);
   };
 
   const renderProduct = (product) => {
@@ -1244,14 +1286,14 @@ export default function App() {
 
     return (
       <article className="vyron-product-card" key={product.id}>
-        <div className="vyron-product-image">
+        <div className="vyron-product-image" role="button" tabIndex={0} onClick={() => openProductDetail(product)} onKeyDown={(event) => { if (event.key === 'Enter') openProductDetail(product); }}>
           {product.image_url
             ? <img src={product.image_url} alt={product.name} loading="lazy" />
             : <div className="vyron-no-image"><ShoppingBag size={34} /><span>VYRON</span></div>}
           {discounted && <span className="vyron-discount-badge">عرض خاص</span>}
         </div>
         <div className="vyron-product-info">
-          <h3>{product.name}</h3>
+          <h3><button type="button" className="vyron-product-title-button" onClick={() => openProductDetail(product)}>{product.name}</button></h3>
           <p className="vyron-product-description">{product.description || ''}</p>
           <div className="vyron-product-price">
             {product.ask_price
@@ -1265,6 +1307,7 @@ export default function App() {
             <div className="vyron-product-options"><span>المقاسات:</span>{getProductSizes(product).slice(0, 5).join(' - ')}</div>}
           {getProductColors(product).length > 0 &&
             <div className="vyron-product-options"><span>الألوان:</span>{getProductColors(product).slice(0, 4).join(' - ')}</div>}
+          <button type="button" className="vyron-detail-link" onClick={() => openProductDetail(product)}>عرض التفاصيل</button>
           <button type="button" className="vyron-add-cart" onClick={() => {
             if (getProductSizes(product).length || getProductColors(product).length) {
               setOptionProduct(product); setOptionSize(''); setOptionColor('');
@@ -1411,14 +1454,14 @@ export default function App() {
             onClick={() => setMenuOpen(!menuOpen)} aria-label="القائمة">
             {menuOpen ? <X /> : <Menu />}
           </button>
-          <a href="#home" className="brand">
+          <a href="#home" onClick={(event) => { event.preventDefault(); goHome(); }} className="brand">
             <span className="brand-name">VYRON</span>
             <span className="brand-sub">STORE</span>
           </a>
         </div>
 
         <nav className={`main-nav ${menuOpen ? 'nav-open' : ''}`}>
-          <a href="#home" onClick={() => setMenuOpen(false)}>الرئيسية</a>
+          <a href="#home" onClick={(event) => { event.preventDefault(); setMenuOpen(false); goHome(); }}>الرئيسية</a>
           <a href="#categories" onClick={() => setMenuOpen(false)}>الأقسام</a>
           <a href="#new-arrivals" onClick={() => setMenuOpen(false)}>أحدث المنتجات</a>
           <a href="#offers" onClick={() => setMenuOpen(false)}>العروض</a>
@@ -1460,7 +1503,7 @@ export default function App() {
       )}
 
       <main>
-        <section className="hero" id="home">
+        <section className="hero" id="home" style={{ display: storePage === 'home' ? undefined : 'none' }}>
           <div className="hero-decoration hero-decoration-one"></div>
           <div className="hero-decoration hero-decoration-two"></div>
           <div className="hero-content">
@@ -1488,18 +1531,22 @@ export default function App() {
                 <p>اكتشف أحدث الإعلانات والعروض.</p>
               </div>
             </div>
-            <div className="vyron-banner-grid">
-              {banners.filter((banner) => banner.image_url).map((banner) => (
-                <article className="vyron-banner-card" key={banner.id}
-                  onClick={() => openBannerTarget(banner)}>
-                  <img src={banner.image_url} alt={banner.title} loading="lazy" />
-                  <div className="vyron-banner-overlay">
-                    <h3>{banner.title}</h3>
-                    {banner.description && <p>{banner.description}</p>}
-                    {banner.button_text && <span>{banner.button_text}</span>}
-                  </div>
-                </article>
-              ))}
+            <div className="vyron-banner-slider">
+              {imageBanners[activeBannerIndex] && <article className="vyron-banner-card"
+                key={imageBanners[activeBannerIndex].id}
+                onClick={() => openBannerTarget(imageBanners[activeBannerIndex])}>
+                <img src={imageBanners[activeBannerIndex].image_url} alt={imageBanners[activeBannerIndex].title || 'إعلان VYRON'} loading="lazy" />
+                <div className="vyron-banner-overlay">
+                  <h3>{imageBanners[activeBannerIndex].title}</h3>
+                  {imageBanners[activeBannerIndex].description && <p>{imageBanners[activeBannerIndex].description}</p>}
+                  {imageBanners[activeBannerIndex].button_text && <span>{imageBanners[activeBannerIndex].button_text}</span>}
+                </div>
+              </article>}
+              {imageBanners.length > 1 && <div className="vyron-banner-controls">
+                <button type="button" aria-label="الإعلان السابق" onClick={() => setActiveBannerIndex((index) => (index - 1 + imageBanners.length) % imageBanners.length)}>‹</button>
+                <span>{activeBannerIndex + 1} / {imageBanners.length}</span>
+                <button type="button" aria-label="الإعلان التالي" onClick={() => setActiveBannerIndex((index) => (index + 1) % imageBanners.length)}>›</button>
+              </div>}
             </div>
           </section>
         )}
@@ -1515,30 +1562,36 @@ export default function App() {
             <div><strong>اختيارات مميزة</strong><span>أناقة تليق بك</span></div></div>
         </section>
 
-        <section className="section categories-section" id="categories">
+        <section className="vyron-design-cta" style={{ display: storePage === 'home' ? undefined : 'none' }}>
+          <div><span className="section-kicker">YOUR STYLE, YOUR WAY</span><h2>ما لقيت القطعة اللي ببالك؟</h2><p>أرسل لنا صورة أو وصف القطعة والمقاس، وفريق VYRON يتابع طلبك.</p></div>
+          <button className="primary-button" onClick={() => setDesignRequestOpen(true)}>اطلب تصميمك أو قطعتك <ArrowLeft size={17}/></button>
+        </section>
+
+        <section className={`section categories-section ${storePage === 'category' ? 'category-page-active' : ''}`} id="categories">
           <div className="section-heading">
             <div>
-              <span className="section-kicker">EXPLORE VYRON</span>
-              <h2>تسوّق حسب <span>القسم</span></h2>
-              <p>اختر ما يناسب أسلوبك من عالم فيرون.</p>
+              <span className="section-kicker">{storePage === 'category' ? 'VYRON COLLECTION' : 'EXPLORE VYRON'}</span>
+              <h2>{storePage === 'category' ? (selectedCategoryData?.name || 'القسم') : <>تسوّق حسب <span>القسم</span></>}</h2>
+              <p>{storePage === 'category' ? 'اختر أحد الفروع لاستعراض منتجاته فقط.' : 'اختر ما يناسب أسلوبك من عالم فيرون.'}</p>
             </div>
             <span className="section-number">{String(categories.length).padStart(2, '0')} CATEGORIES</span>
           </div>
 
+          {storePage === 'category' && <button className="vyron-clear-category" onClick={goHome}>العودة إلى الأقسام الرئيسية</button>}
           {categoriesLoading
             ? <div className="vyron-status">جارٍ تحميل الأقسام...</div>
             : categoriesError
               ? <div className="vyron-status">{categoriesError}<br />
                 <button onClick={refreshData} disabled={refreshing}><RefreshCw size={15} />إعادة المحاولة</button>
               </div>
-              : categories.length === 0
-                ? <div className="vyron-status">لا توجد أقسام ظاهرة حالياً.</div>
+              : (storePage === 'category' ? selectedSubcategories : categories).length === 0
+                ? <div className="vyron-status">لا توجد أقسام فرعية ظاهرة حالياً.</div>
                 : <div className="categories-grid">
-                  {categories.map((category, index) => {
+                  {(storePage === 'category' ? selectedSubcategories : categories).map((category, index) => {
                     const Icon = getCategoryIcon(category.name);
                     return (
                       <button className={`category-card vyron-category-card ${selectedCategory === category.id ? 'selected' : ''}`}
-                        key={category.id} onClick={() => selectCategory(category.id)}>
+                        key={category.id} onClick={() => openCategoryPage(category.id)}>
                         <div className="category-number">{String(index + 1).padStart(2, '0')}</div>
                         {category.image_url
                           ? <img className="vyron-category-image" src={category.image_url} alt={category.name} loading="lazy" />
@@ -1552,12 +1605,12 @@ export default function App() {
                   })}
                 </div>}
 
-          {selectedCategory && (
+          {false && selectedCategory && (
             <div className="vyron-subcategories">
               <button className="vyron-clear-category" onClick={clearCategory}>العودة إلى جميع الأقسام</button>
               {selectedSubcategories.length > 0 ? selectedSubcategories.map((sub) => (
                 <button className="vyron-subcategory" key={sub.id}
-                  onClick={() => { setSelectedCategory(sub.id); scrollTo('new-arrivals'); }}>
+                  onClick={() => openCategoryPage(sub.id)}>
                   {sub.name}
                 </button>
               )) : <div className="vyron-status">لا توجد فروع ظاهرة لهذا القسم حالياً.</div>}
@@ -1565,7 +1618,7 @@ export default function App() {
           )}
         </section>
 
-        <section className="collection-banner">
+        <section className="collection-banner" style={{ display: storePage === 'home' ? undefined : 'none' }}>
           <div className="collection-content">
             <span>THE VYRON EXPERIENCE</span>
             <h2>تفاصيل صغيرة،<br />أناقة كبيرة.</h2>
@@ -1577,7 +1630,7 @@ export default function App() {
           <div className="collection-mark">V</div>
         </section>
 
-        <section className="section products-section" id="new-arrivals">
+        <section className="section products-section" id="new-arrivals" style={{ display: storePage === 'home' || (storePage === 'category' && selectedSubcategories.length === 0) ? undefined : 'none' }}>
           <div className="section-heading">
             <div>
               <span className="section-kicker">SELECTED FOR YOU</span>
@@ -1590,9 +1643,7 @@ export default function App() {
 
           {selectedCategoryData && !selectedCategoryData.parent_id && selectedSubcategories.length > 0
             ? <div className="vyron-status">اختر أحد الفروع أعلاه لعرض منتجاته.</div>
-            : selectedCategoryData && !selectedCategoryData.parent_id && selectedSubcategories.length === 0
-              ? <div className="vyron-status">لا توجد فروع لهذا القسم حالياً، يرجى مراجعة الأقسام لاحقاً.</div>
-              : productsLoading ? <div className="vyron-status">جارٍ تحميل المنتجات...</div>
+            : productsLoading ? <div className="vyron-status">جارٍ تحميل المنتجات...</div>
             : productsError ? <div className="vyron-status">{productsError}
               <br /><button onClick={refreshData} disabled={refreshing}>إعادة المحاولة</button>
             </div>
@@ -1606,7 +1657,14 @@ export default function App() {
                 : <div className="vyron-products-grid">{latestProducts.map(renderProduct)}</div>}
         </section>
 
-        <section className="section products-section" id="offers">
+        {storePage === 'home' && recentlyViewed.length > 0 && (
+          <section className="section products-section">
+            <div className="section-heading"><div><span className="section-kicker">RECENTLY VIEWED</span><h2>شاهدتها <span>مؤخراً</span></h2></div></div>
+            <div className="vyron-products-grid">{recentlyViewed.map((product) => <button className="vyron-recent-card" key={product.id} onClick={() => openProductDetail(product)}>{product.image_url && <img src={product.image_url} alt={product.name}/>}<strong>{product.name}</strong></button>)}</div>
+          </section>
+        )}
+
+        <section className="section products-section" id="offers" style={{ display: storePage === 'home' ? undefined : 'none' }}>
           <div className="section-heading">
             <div><span className="section-kicker">SPECIAL OFFERS</span>
               <h2>عروض <span>VYRON</span></h2>
@@ -1621,12 +1679,59 @@ export default function App() {
                 : <div className="vyron-products-grid">{offerProducts.map(renderProduct)}</div>}
         </section>
 
-        <section className="newsletter">
+        <section className="newsletter" style={{ display: storePage === 'home' ? undefined : 'none' }}>
           <span className="section-kicker">WELCOME TO VYRON</span>
           <h2>كن جزءاً من <span>الأناقة.</span></h2>
           <p>VYRON STORE — متجر فيرون لتجهيزات أناقة الرجال.</p>
         </section>
       </main>
+
+      {sizeGuideOpen && (
+        <div className="vyron-modal-backdrop" onClick={() => setSizeGuideOpen(false)}>
+          <div className="vyron-modal vyron-size-guide" onClick={(event) => event.stopPropagation()}>
+            <button className="vyron-secondary-btn" onClick={() => setSizeGuideOpen(false)}>إغلاق</button>
+            <span className="section-kicker">VYRON FIT GUIDE</span><h2>دليل المقاسات التقريبي</h2>
+            <p>هذا دليل إرشادي عام للملابس الرجالية. قد تختلف القياسات حسب قصة وتصميم القطعة؛ راجع وصف المنتج أو تواصل معنا قبل الطلب.</p>
+            <div className="vyron-admin-table-wrap"><table className="vyron-admin-table"><thead><tr><th>المقاس</th><th>الصدر (سم)</th><th>الخصر (سم)</th></tr></thead><tbody>
+              <tr><td>S</td><td>88–94</td><td>76–82</td></tr><tr><td>M</td><td>95–101</td><td>83–89</td></tr><tr><td>L</td><td>102–108</td><td>90–96</td></tr><tr><td>XL</td><td>109–115</td><td>97–103</td></tr><tr><td>XXL</td><td>116–124</td><td>104–112</td></tr>
+            </tbody></table></div>
+            <small>للأحذية: اعتمد قياس طول القدم بالسنتيمتر وجدول الشركة المصنّعة عند توفره.</small>
+          </div>
+        </div>
+      )}
+
+      {designRequestOpen && (
+        <div className="vyron-modal-backdrop" onClick={() => setDesignRequestOpen(false)}>
+          <div className="vyron-modal" onClick={(event) => event.stopPropagation()}>
+            <button className="vyron-secondary-btn" onClick={() => setDesignRequestOpen(false)}>إغلاق</button>
+            <span className="section-kicker">CUSTOM REQUEST</span><h2>اطلب قطعتك الخاصة</h2>
+            {designRequestError && <div className="vyron-cart-error">{designRequestError}</div>}
+            <p className="vyron-muted">اكتب وصف القطعة أو التصميم. بعد فتح واتساب يمكنك إرفاق صورة القطعة يدوياً.</p>
+            <div className="vyron-form">
+              <label>وصف القطعة أو رابط مرجعي<textarea rows="4" value={designRequest.description} onChange={(event) => setDesignRequest({ ...designRequest, description: event.target.value })} placeholder="مثلاً: كنزة رياضية بلون أسود..."/></label>
+              <label>المقاس المطلوب<input value={designRequest.size} onChange={(event) => setDesignRequest({ ...designRequest, size: event.target.value })} placeholder="مثلاً L أو 43"/></label>
+              <label>رقم للتواصل (اختياري)<input inputMode="tel" value={designRequest.contact} onChange={(event) => setDesignRequest({ ...designRequest, contact: event.target.value })} placeholder="رقم الهاتف"/></label>
+              <button className="vyron-admin-btn" type="button" onClick={sendDesignRequest}>متابعة عبر واتساب <MessageCircle size={16}/></button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {selectedProductDetail && (
+        <div className="vyron-modal-backdrop" onClick={() => setSelectedProductDetail(null)}>
+          <div className="vyron-modal vyron-product-detail" onClick={(event) => event.stopPropagation()}>
+            <button className="vyron-secondary-btn" onClick={() => setSelectedProductDetail(null)}><X size={15}/> إغلاق</button>
+            {selectedProductDetail.image_url && <img src={selectedProductDetail.image_url} alt={selectedProductDetail.name} className="vyron-detail-image"/>}
+            <span className="section-kicker">VYRON PRODUCT</span><h2>{selectedProductDetail.name}</h2>
+            <p>{selectedProductDetail.description || 'تفاصيل المنتج من متجر فيرون.'}</p>
+            <strong>{selectedProductDetail.ask_price ? 'استفسر عن السعر' : formatPrice(getProductPrice(selectedProductDetail))}</strong>
+            <div className="vyron-detail-options">{getProductSizes(selectedProductDetail).map((size) => <span key={size}>{size}</span>)}</div>
+            <div className="vyron-detail-options">{getProductColors(selectedProductDetail).map((color) => <span key={color}>{color}</span>)}</div>
+            {getProductSizes(selectedProductDetail).length > 0 && <button className="vyron-size-guide-link" onClick={() => setSizeGuideOpen(true)}>دليل المقاسات</button>}
+            <button className="vyron-admin-btn" onClick={() => { setSelectedProductDetail(null); setOptionProduct(selectedProductDetail); }}>اختيار الخيارات وإضافة للسلة</button>
+          </div>
+        </div>
+      )}
 
       <footer className="footer" id="footer">
         <div className="footer-main">
@@ -1848,7 +1953,7 @@ export default function App() {
                       <table className="vyron-admin-table">
                         <thead><tr>
                           <th>رقم الطلب</th><th>الزبون</th><th>الهاتف</th>
-                          <th>المحافظة / المنطقة</th><th>الإجمالي</th><th>الحالة</th><th>التاريخ</th><th>التفاصيل</th>
+                          <th>المحافظة / المنطقة</th><th>المنتجات</th><th>الإجمالي</th><th>الحالة</th><th>التاريخ</th><th>التفاصيل</th>
                         </tr></thead>
                         <tbody>
                           {filteredOrders.map((order) => (
@@ -1857,6 +1962,10 @@ export default function App() {
                               <td>{order.customer_name}</td>
                               <td>{order.phone}</td>
                               <td>{order.governorate} / {order.area}</td>
+                              <td><div className="vyron-order-list-products">{getOrderItems(order.id).slice(0, 3).map((item) => {
+                                const image = item.image_url || (products.find((product) => product.id === item.product_id) || adminProducts.find((product) => product.id === item.product_id))?.image_url;
+                                return <div className="vyron-order-list-product" key={item.id}>{image ? <img src={image} alt={item.product_name || 'المنتج'} loading="lazy"/> : <span className="vyron-order-thumb-empty"><Package size={13}/></span>}<span>{item.product_name || 'منتج'} × {item.quantity}</span></div>;
+                              })}{getOrderItems(order.id).length > 3 && <small>+{getOrderItems(order.id).length - 3} منتجات</small>}</div></td>
                               <td>{formatPrice(order.total)}</td>
                               <td>{ORDER_STATUSES[order.status] || order.status}</td>
                               <td>{new Date(order.created_at).toLocaleDateString('ar')}</td>
@@ -1904,13 +2013,14 @@ export default function App() {
                       ? <div className="vyron-empty-admin">لا توجد تفاصيل منتجات لهذا الطلب.</div>
                       : getOrderItems(selectedOrder.id).map((item) => (
                         <div className="vyron-order-item" key={item.id}>
-                          <div>
-                            <strong>{item.product_name}</strong>
+                          <div className="vyron-order-item-product">
+                            {(item.image_url || (products.find((product) => product.id === item.product_id) || adminProducts.find((product) => product.id === item.product_id))?.image_url) && <img className="vyron-order-thumb" src={item.image_url || (products.find((product) => product.id === item.product_id) || adminProducts.find((product) => product.id === item.product_id))?.image_url} alt={item.product_name || 'المنتج'} loading="lazy"/>}
+                            <div><strong>{item.product_name}</strong>
                             <div style={{ color: '#999', marginTop: 5 }}>
                               الكمية: {item.quantity}
                               {item.size ? ` — المقاس: ${item.size}` : ''}
                               {item.color ? ` — اللون: ${item.color}` : ''}
-                            </div>
+                            </div></div>
                           </div>
                           <strong>{formatPrice(Number(item.unit_price || 0) * Number(item.quantity || 0))}</strong>
                         </div>
