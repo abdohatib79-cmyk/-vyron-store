@@ -5,9 +5,10 @@ import {
   Headphones, Shirt, Watch, Dumbbell, Gem, RefreshCw,
   LogIn, LogOut, LayoutDashboard, Plus, Pencil, Trash2,
   Eye, EyeOff, Package, Layers, Save, Lock, Image as ImageIcon,
-  Users, ClipboardList, Truck as TruckIcon, Phone, ExternalLink
+  Users, ClipboardList, Truck as TruckIcon, Phone, ExternalLink, Clock, Ruler, AlertTriangle
 } from 'lucide-react';
 import { supabase } from './supabase.js';
+import AdminExtensions from './AdminExtensions.jsx';
 
 const BUCKET = 'vyron-images';
 // توحيد خيارات المنتجات القديمة والجديدة سواء كانت نصاً أو مصفوفة.
@@ -27,7 +28,21 @@ const ORDER_STATUSES = {
 };
 
 const formatPrice = (price) =>
-  `${Number(price || 0).toLocaleString('en-US', { maximumFractionDigits: 2 })} $`;
+  `${Number(price || 0).toLocaleString('en-US', { maximumFractionDigits: 0 })} ل.س`;
+
+// قوالب المقاسات المعتمدة في المتجر؛ يمكن إضافة مقاسات مخصصة لكل منتج.
+const SIZE_PRESETS = {
+  clothing: ['S', 'M', 'L', 'XL', 'XXL'],
+  shoes: ['40', '41', '42', '43', '44', '45'],
+  bags: ['مقاس واحد']
+};
+const getSizePreset = (categoryName = '') => {
+  const name = String(categoryName).toLowerCase();
+  if (name.includes('حذاء') || name.includes('أحذية') || name.includes('احذية') || name.includes('صندل')) return SIZE_PRESETS.shoes;
+  if (name.includes('حقيبة') || name.includes('حقائب') || name.includes('شنطة') || name.includes('شنط')) return SIZE_PRESETS.bags;
+  if (name.includes('ملابس') || name.includes('كنزة') || name.includes('قميص') || name.includes('بنطال') || name.includes('جينز') || name.includes('رياض')) return SIZE_PRESETS.clothing;
+  return [];
+};
 
 const getErrorMessage = (error) =>
   error?.message || error?.details || 'خطأ غير معروف';
@@ -79,7 +94,7 @@ export default function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [search, setSearch] = useState('');
-  const [cart, setCart] = useState([]);
+  const [cart, setCart] = useState(() => { try { return JSON.parse(localStorage.getItem('vyron-cart') || '[]'); } catch { return []; } });
   const [cartOpen, setCartOpen] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [checkoutLoading, setCheckoutLoading] = useState(false);
@@ -104,6 +119,8 @@ export default function App() {
   const [designRequest, setDesignRequest] = useState({ description: '', size: '', contact: '' });
   const [banners, setBanners] = useState([]);
   const [activeBannerIndex, setActiveBannerIndex] = useState(0);
+  const [localCampaigns, setLocalCampaigns] = useState([]);
+  const [localOutfits, setLocalOutfits] = useState([]);
   const [adminBanners, setAdminBanners] = useState([]);
   const [storeSettings, setStoreSettings] = useState({ whatsapp_number: '', contact_url: '', social_links: {} });
   const [settingsForm, setSettingsForm] = useState({ whatsapp_number: '', contact_url: '' });
@@ -401,6 +418,17 @@ export default function App() {
     return [selectedCategory];
   }, [selectedCategory, allCategories]);
 
+  useEffect(() => {
+    const loadLocalCampaigns = () => {
+      try { const rows = JSON.parse(localStorage.getItem('vyron-ui:campaigns') || '[]'); setLocalCampaigns(Array.isArray(rows) ? rows : []); }
+      catch { setLocalCampaigns([]); }
+    };
+    loadLocalCampaigns();
+    window.addEventListener('focus', loadLocalCampaigns);
+    window.addEventListener('storage', loadLocalCampaigns);
+    return () => { window.removeEventListener('focus', loadLocalCampaigns); window.removeEventListener('storage', loadLocalCampaigns); };
+  }, []);
+
   const searchedProducts = useMemo(() => {
     let result = [...products];
 
@@ -413,7 +441,7 @@ export default function App() {
     if (search.trim()) {
       const term = search.trim().toLowerCase();
       result = result.filter((product) =>
-        (product.name || '').toLowerCase().includes(term)
+        `${product.name || ''} ${product.description || ''}`.toLowerCase().includes(term)
       );
     }
 
@@ -422,6 +450,7 @@ export default function App() {
 
   const latestProducts = searchedProducts.slice(0, 8);
   const offerProducts = products.filter(isDiscountActive).slice(0, 8);
+  const activeLocalCampaigns = localCampaigns.filter((campaign) => campaign.active && (!campaign.starts || campaign.starts <= new Date().toISOString().slice(0,10)) && (!campaign.ends || campaign.ends >= new Date().toISOString().slice(0,10)));
 
   const selectedCategoryData = allCategories.find(
     (item) => item.id === selectedCategory
@@ -433,12 +462,21 @@ export default function App() {
 
   const getProductPrice = (product) => Number(isDiscountActive(product) ? product.discount_price : product.price);
   const getProductSizes = (product) => normalizeProductOptions(product.sizes);
+  const productCategoryName = allCategories.find((item) => item.id === productForm.category_id)?.name || '';
+  const suggestedSizes = getSizePreset(productCategoryName);
+  const selectedFormSizes = normalizeProductOptions(productForm.sizes);
+  const toggleProductSize = (size) => {
+    const next = selectedFormSizes.includes(size) ? selectedFormSizes.filter((item) => item !== size) : [...selectedFormSizes, size];
+    setProductForm({ ...productForm, sizes: next.join(', ') });
+  };
   const getProductColors = (product) => normalizeProductOptions(product.colors);
+  useEffect(() => { try { localStorage.setItem('vyron-cart', JSON.stringify(cart)); } catch { /* storage unavailable */ } }, [cart]);
   const cartTotal = cart.reduce((sum, item) => sum + item.unit_price * item.quantity, 0);
   const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
 
   const openCategoryPage = (categoryId) => { setSelectedCategory(categoryId); setStorePage('category'); window.scrollTo({ top: 0, behavior: 'smooth' }); };
   const goHome = () => { setSelectedCategory(null); setStorePage('home'); setSearch(''); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+  const openCartPage = () => { setCartOpen(false); setStorePage('cart'); window.scrollTo({ top: 0, behavior: 'smooth' }); };
   const openProductDetail = (product) => { setSelectedProductDetail(product); setRecentlyViewed((old) => [product, ...old.filter((item) => item.id !== product.id)].slice(0, 8)); window.scrollTo({ top: 0, behavior: 'smooth' }); };
 
   const sendDesignRequest = () => {
@@ -453,7 +491,7 @@ export default function App() {
   const addProductToCart = (product, size = '', color = '') => {
     if (product.ask_price || product.price == null) {
       setCheckoutError('هذا المنتج يحتاج إلى الاستفسار عن السعر ولا يمكن إضافته للطلب الإلكتروني.');
-      setCartOpen(true);
+      setStorePage('cart');
       return;
     }
     const key = `${product.id}__${size}__${color}`;
@@ -463,7 +501,8 @@ export default function App() {
       return [...old, { key, product_id: product.id, product_name: product.name, image_url: product.image_url || null, unit_price: getProductPrice(product), quantity: 1, size: size || null, color: color || null }];
     });
     setOptionProduct(null);
-    setCartOpen(true);
+    setCartOpen(false);
+    setStorePage('cart');
     setCheckoutError('');
   };
 
@@ -1325,8 +1364,8 @@ export default function App() {
   return (
     <div className="app" dir="rtl">
       <style>{`
-        .vyron-add-cart{width:100%;margin-top:13px;padding:11px;background:var(--gold);color:#111;border:0;display:flex;align-items:center;justify-content:center;gap:8px;font-weight:800;cursor:pointer}.vyron-add-cart:disabled{opacity:.45;cursor:not-allowed}
-        .vyron-cart-list{display:grid;gap:12px;margin:18px 0}.vyron-cart-row{display:flex;align-items:center;gap:12px;padding:12px;background:#171717;border:1px solid #333}.vyron-cart-row img{width:58px;height:58px;object-fit:cover}.vyron-cart-details{flex:1;min-width:0}.vyron-cart-details strong,.vyron-cart-details small{display:block}.vyron-cart-controls{display:flex;align-items:center;gap:8px}.vyron-cart-controls button{background:#292929;color:#fff;border:1px solid #555;padding:5px 10px;cursor:pointer}.vyron-checkout-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.vyron-checkout-grid label{display:grid;gap:6px}.vyron-checkout-grid input{width:100%;padding:12px;background:#111;color:#fff;border:1px solid #444}.vyron-cart-total{display:flex;justify-content:space-between;padding:14px 0;border-top:1px solid #555;font-weight:800}.vyron-cart-error{padding:10px;background:#4b2020;color:#ffdede;margin:10px 0}.vyron-cart-success{padding:12px;background:#173b27;color:#d5ffe2;margin:10px 0}@media(max-width:600px){.vyron-checkout-grid{grid-template-columns:1fr}.vyron-cart-row{flex-wrap:wrap}}
+        .vyron-campaign-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;padding:18px 6%;background:#111;border-block:1px solid rgba(198,166,106,.25)}.vyron-campaign-strip article{padding:12px 16px;border:1px solid rgba(198,166,106,.35);border-radius:10px}.vyron-campaign-strip span{display:block;color:var(--gold);font-size:11px;font-weight:800}.vyron-campaign-strip strong{display:block;margin:3px 0}.vyron-campaign-strip p{color:#aaa;font-size:12px}.vyron-add-cart{width:100%;margin-top:13px;padding:11px;background:var(--gold);color:#111;border:0;display:flex;align-items:center;justify-content:center;gap:8px;font-weight:800;cursor:pointer}.vyron-add-cart:disabled{opacity:.45;cursor:not-allowed}
+        .vyron-cart-list{display:grid;gap:12px;margin:18px 0}.vyron-cart-page{min-height:55vh}.vyron-cart-page-actions{display:flex;gap:10px;flex-wrap:wrap}.vyron-cart-page-actions button{min-width:180px}.vyron-cart-page .vyron-cart-row{border-radius:12px}.vyron-cart-page .vyron-cart-total{max-width:620px;margin-inline-start:auto}.vyron-cart-row{display:flex;align-items:center;gap:12px;padding:12px;background:#171717;border:1px solid #333}.vyron-cart-row img{width:58px;height:58px;object-fit:cover}.vyron-cart-details{flex:1;min-width:0}.vyron-cart-details strong,.vyron-cart-details small{display:block}.vyron-cart-controls{display:flex;align-items:center;gap:8px}.vyron-cart-controls button{background:#292929;color:#fff;border:1px solid #555;padding:5px 10px;cursor:pointer}.vyron-checkout-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.vyron-checkout-grid label{display:grid;gap:6px}.vyron-checkout-grid input{width:100%;padding:12px;background:#111;color:#fff;border:1px solid #444}.vyron-cart-total{display:flex;justify-content:space-between;padding:14px 0;border-top:1px solid #555;font-weight:800}.vyron-cart-error{padding:10px;background:#4b2020;color:#ffdede;margin:10px 0}.vyron-cart-success{padding:12px;background:#173b27;color:#d5ffe2;margin:10px 0}@media(max-width:600px){.vyron-checkout-grid{grid-template-columns:1fr}.vyron-cart-row{flex-wrap:wrap}}
         .vyron-status{padding:25px 15px;text-align:center;color:#aaa;font-size:13px;background:#101010;border:1px solid rgba(255,255,255,.08);margin-top:15px;overflow-wrap:anywhere;line-height:1.9}
         .vyron-status button,.vyron-admin-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;margin-top:12px;padding:10px 15px;color:#111;background:var(--gold);border:0;font-weight:800;cursor:pointer}
         .vyron-subcategories{display:flex;flex-wrap:wrap;gap:10px;margin:-15px 0 25px}
@@ -1471,7 +1510,7 @@ export default function App() {
         <div className="header-left">
           <button className="icon-button" aria-label="البحث"
             onClick={() => setSearchOpen(!searchOpen)}><Search /></button>
-          <button className="cart-button" onClick={() => setCartOpen(true)} aria-label="السلة">
+          <button className="cart-button" onClick={openCartPage} aria-label="السلة">
             <ShoppingBag /><span>السلة ({cartCount})</span>
           </button>
           {!authLoading && (
@@ -1567,7 +1606,7 @@ export default function App() {
           <button className="primary-button" onClick={() => setDesignRequestOpen(true)}>اطلب تصميمك أو قطعتك <ArrowLeft size={17}/></button>
         </section>
 
-        <section className={`section categories-section ${storePage === 'category' ? 'category-page-active' : ''}`} id="categories">
+        <section className={`section categories-section ${storePage === 'category' ? 'category-page-active' : ''}`} id="categories" style={{ display: storePage === 'cart' ? 'none' : undefined }}>
           <div className="section-heading">
             <div>
               <span className="section-kicker">{storePage === 'category' ? 'VYRON COLLECTION' : 'EXPLORE VYRON'}</span>
@@ -1618,6 +1657,8 @@ export default function App() {
           )}
         </section>
 
+        {storePage === 'home' && activeLocalCampaigns.length > 0 && <section className="vyron-campaign-strip" aria-label="العروض الموسمية">{activeLocalCampaigns.map((campaign) => <article key={campaign.id}><span>عرض موسمي</span><strong>{campaign.title}</strong>{campaign.details && <p>{campaign.details}</p>}</article>)}</section>}
+
         <section className="collection-banner" style={{ display: storePage === 'home' ? undefined : 'none' }}>
           <div className="collection-content">
             <span>THE VYRON EXPERIENCE</span>
@@ -1651,7 +1692,7 @@ export default function App() {
                 ? <div className="empty-products">
                   <ShoppingBag size={35} strokeWidth={1} />
                   <h3>{search.trim() ? 'لم نعثر على منتجات مطابقة' : 'لا توجد منتجات حالياً'}</h3>
-                  <p>{search.trim() ? 'تأكد من كتابة اسم المنتج بشكل صحيح.' : 'ستظهر المنتجات هنا عند إضافتها وإظهارها من لوحة الإدارة.'}</p>
+                  <p>{search.trim() ? 'جرّب البحث باسم المنتج أو بكلمة من وصفه.' : 'ستظهر المنتجات هنا عند إضافتها وإظهارها من لوحة الإدارة.'}</p>
                   {(search.trim() || selectedCategory) && <button className="outline-button" onClick={clearCategory}>عرض جميع المنتجات</button>}
                 </div>
                 : <div className="vyron-products-grid">{latestProducts.map(renderProduct)}</div>}
@@ -1684,18 +1725,60 @@ export default function App() {
           <h2>كن جزءاً من <span>الأناقة.</span></h2>
           <p>VYRON STORE — متجر فيرون لتجهيزات أناقة الرجال.</p>
         </section>
+
+        {storePage === 'home' && localOutfits.length > 0 && (
+          <section className="section products-section vyron-bundles">
+            <div className="section-heading"><div><span className="section-kicker">VYRON SETS</span><h2>الأطقم <span>المنسّقة</span></h2><p>اختر طقماً لإضافة المنتجات المرتبطة به إلى سلتك.</p></div></div>
+            <div className="products-grid">
+              {localOutfits.map(bundle => {
+                const linked = (bundle.product_ids || []).map(id => products.find(p => String(p.id) === String(id))).filter(Boolean);
+                return <article className="product-card" key={bundle.id}>
+                  <div className="product-info"><h3>{bundle.name}</h3><p>{bundle.description || linked.map(p=>p.name).join('، ')}</p>
+                    <small>{linked.length} منتجات مرتبطة</small>
+                    <button className="vyron-admin-btn" disabled={!linked.length || linked.some(p=>p.ask_price || p.price == null)} onClick={()=>{linked.forEach(p=>addProductToCart(p, getProductSizes(p)[0] || '', getProductColors(p)[0] || ''));setCheckoutError('');}}>إضافة الطقم للسلة</button>
+                  </div>
+                </article>;
+              })}
+            </div>
+            <p className="vyron-hint">الأطقم المحفوظة محلياً تظهر على هذا الجهاز فقط. تُضاف القطع بأسعارها الحالية؛ لا يُعتمد سعر طقم مخفّض قبل ربط الخصم والتحقق منه في الخادم.</p>
+          </section>
+        )}
+
+        {storePage === 'cart' && (
+          <section className="section products-section vyron-cart-page">
+            <div className="section-heading"><div><span className="section-kicker">YOUR VYRON BAG</span><h2>سلة <span>التسوق</span></h2><p>راجع القطع والمقاسات والألوان قبل تأكيد طلبك.</p></div></div>
+            <button className="vyron-clear-category" onClick={goHome}>متابعة التسوق</button>
+            {checkoutError && <div className="vyron-cart-error">{checkoutError}</div>}
+            {checkoutSuccess && <div className="vyron-cart-success">{checkoutSuccess}</div>}
+            {!cart.length ? <div className="empty-products"><ShoppingBag size={35}/><h3>سلتك فارغة حالياً</h3><p>أضف المنتجات التي تناسبك وسنحتفظ بها على هذا الجهاز.</p><button className="vyron-admin-btn" onClick={goHome}>استكشف المنتجات</button></div> : <>
+              <div className="vyron-cart-list">{cart.map((item) => <div className="vyron-cart-row" key={item.key}>
+                {item.image_url && <img src={item.image_url} alt={item.product_name}/>}<div className="vyron-cart-details"><strong>{item.product_name}</strong><small>{item.size ? `المقاس: ${item.size} ` : ''}{item.color ? `اللون: ${item.color}` : ''}</small><small>{formatPrice(item.unit_price)} × {item.quantity}</small></div>
+                <div className="vyron-cart-controls"><button aria-label="تقليل الكمية" onClick={() => changeCartQuantity(item.key,-1)}>−</button><b>{item.quantity}</b><button aria-label="زيادة الكمية" onClick={() => changeCartQuantity(item.key,1)}>+</button><button aria-label="حذف المنتج" onClick={() => removeCartItem(item.key)}>×</button></div>
+                <strong>{formatPrice(item.unit_price * item.quantity)}</strong>
+              </div>)}</div>
+              <div className="vyron-cart-total"><span>الإجمالي قبل تأكيد الطلب</span><strong>{formatPrice(cartTotal)}</strong></div>
+              <div className="vyron-cart-page-actions"><button className="vyron-admin-btn" onClick={() => setCheckoutOpen(true)}>متابعة إلى إتمام الطلب</button><button className="vyron-secondary-btn" onClick={() => { if (window.confirm('هل تريد إفراغ السلة؟')) setCart([]); }}>إفراغ السلة</button></div>
+              <p className="vyron-hint">لا يوجد دفع إلكتروني. يتم حفظ طلبك في المتجر ثم فتح واتساب لإرسال التفاصيل. الأسعار المعروضة بالليرة السورية.</p>
+            </>}
+          </section>
+        )}
       </main>
 
       {sizeGuideOpen && (
         <div className="vyron-modal-backdrop" onClick={() => setSizeGuideOpen(false)}>
           <div className="vyron-modal vyron-size-guide" onClick={(event) => event.stopPropagation()}>
             <button className="vyron-secondary-btn" onClick={() => setSizeGuideOpen(false)}>إغلاق</button>
-            <span className="section-kicker">VYRON FIT GUIDE</span><h2>دليل المقاسات التقريبي</h2>
-            <p>هذا دليل إرشادي عام للملابس الرجالية. قد تختلف القياسات حسب قصة وتصميم القطعة؛ راجع وصف المنتج أو تواصل معنا قبل الطلب.</p>
+            <span className="section-kicker">VYRON FIT GUIDE</span><h2>دليل المقاسات الرجالية</h2>
+            <p>اختر نوع المنتج لمراجعة المقاسات المتاحة. المقاسات التالية قوالب اختيار، أما القياسات بالسنتيمتر فهي إرشادية وقد تختلف حسب الشركة وقصة المنتج.</p>
+            <h3>الملابس والأطقم الرياضية</h3>
             <div className="vyron-admin-table-wrap"><table className="vyron-admin-table"><thead><tr><th>المقاس</th><th>الصدر (سم)</th><th>الخصر (سم)</th></tr></thead><tbody>
               <tr><td>S</td><td>88–94</td><td>76–82</td></tr><tr><td>M</td><td>95–101</td><td>83–89</td></tr><tr><td>L</td><td>102–108</td><td>90–96</td></tr><tr><td>XL</td><td>109–115</td><td>97–103</td></tr><tr><td>XXL</td><td>116–124</td><td>104–112</td></tr>
             </tbody></table></div>
-            <small>للأحذية: اعتمد قياس طول القدم بالسنتيمتر وجدول الشركة المصنّعة عند توفره.</small>
+            <h3>الأحذية الرجالية</h3>
+            <div className="vyron-size-chips">{SIZE_PRESETS.shoes.map((size) => <span key={size}>{size}</span>)}</div>
+            <p>للأحذية، يُفضّل قياس طول القدم بالسنتيمتر ومطابقته مع جدول الشركة المصنّعة عند توفره.</p>
+            <h3>الحقائب والإكسسوارات</h3><p>يمكن تحديد «مقاس واحد» أو ترك المقاس غير مطلوب حسب طبيعة المنتج.</p>
+            <small>يمكن للمتجر اعتماد خيارات مختلفة لكل منتج، وإضافة مقاسات مخصصة عند الحاجة.</small>
           </div>
         </div>
       )}
@@ -1882,6 +1965,10 @@ export default function App() {
                 onClick={() => { setAdminTab('sales'); clearMessages(); }}>
                 <ShoppingBag size={15} /> المبيعات الداخلية
               </button>
+              <button className={`vyron-tab ${adminTab === 'dashboard' ? 'active' : ''}`} onClick={() => { setAdminTab('dashboard'); clearMessages(); }}><LayoutDashboard size={15} /> نظرة عامة</button>
+              <button className={`vyron-tab ${adminTab === 'prep' ? 'active' : ''}`} onClick={() => { setAdminTab('prep'); clearMessages(); }}><ClipboardList size={15} /> مراحل التجهيز</button>
+              <button className={`vyron-tab ${adminTab === 'returns' ? 'active' : ''}`} onClick={() => { setAdminTab('returns'); clearMessages(); }}><RefreshCw size={15} /> المرتجعات</button>
+              <button className={`vyron-tab ${adminTab === 'activity' ? 'active' : ''}`} onClick={() => { setAdminTab('activity'); clearMessages(); }}><Eye size={15} /> آخر النشاطات</button>
 
               {isOwner && (
                 <>
@@ -1901,6 +1988,21 @@ export default function App() {
                     onClick={() => { setAdminTab('settings'); setSettingsForm(storeSettings); clearMessages(); }}>
                     <Phone size={15} /> إعدادات التواصل
                   </button>
+                  <button className={`vyron-tab ${adminTab === 'store-ops' ? 'active' : ''}`} onClick={() => { setAdminTab('store-ops'); clearMessages(); }}>
+                    <Clock size={15} /> أوقات العمل
+                  </button>
+                  <button className={`vyron-tab ${adminTab === 'outfits' ? 'active' : ''}`} onClick={() => { setAdminTab('outfits'); clearMessages(); }}><Layers size={15} /> الأطقم</button>
+                  <button className={`vyron-tab ${adminTab === 'coupons' ? 'active' : ''}`} onClick={() => { setAdminTab('coupons'); clearMessages(); }}><Sparkles size={15} /> الكوبونات</button>
+                  <button className={`vyron-tab ${adminTab === 'offers' ? 'active' : ''}`} onClick={() => { setAdminTab('offers'); clearMessages(); }}><Gem size={15} /> العروض الموسمية</button>
+                  <button className={`vyron-tab ${adminTab === 'finance' ? 'active' : ''}`} onClick={() => { setAdminTab('finance'); clearMessages(); }}><ShieldCheck size={15} /> المالية</button>
+                  <button className={`vyron-tab ${adminTab === 'invoices' ? 'active' : ''}`} onClick={() => { setAdminTab('invoices'); clearMessages(); }}><ClipboardList size={15} /> الفواتير</button>
+                  <button className={`vyron-tab ${adminTab === 'purchases' ? 'active' : ''}`} onClick={() => { setAdminTab('purchases'); clearMessages(); }}><ShoppingBag size={15} /> المشتريات</button>
+                  <button className={`vyron-tab ${adminTab === 'inventory' ? 'active' : ''}`} onClick={() => { setAdminTab('inventory'); clearMessages(); }}><Package size={15} /> حركة المخزون</button>
+                  <button className={`vyron-tab ${adminTab === 'reports' ? 'active' : ''}`} onClick={() => { setAdminTab('reports'); clearMessages(); }}><ClipboardList size={15} /> التقارير</button>
+                  <button className={`vyron-tab ${adminTab === 'supplier-score' ? 'active' : ''}`} onClick={() => { setAdminTab('supplier-score'); clearMessages(); }}><TruckIcon size={15} /> تقييم الموردين</button>
+                  <button className={`vyron-tab ${adminTab === 'customer-insights' ? 'active' : ''}`} onClick={() => { setAdminTab('customer-insights'); clearMessages(); }}><Users size={15} /> تجربة العميل</button>
+                  <button className={`vyron-tab ${adminTab === 'size-guide' ? 'active' : ''}`} onClick={() => { setAdminTab('size-guide'); clearMessages(); }}><Ruler size={15} /> دليل المقاسات</button>
+                  <button className={`vyron-tab ${adminTab === 'stock-alerts' ? 'active' : ''}`} onClick={() => { setAdminTab('stock-alerts'); clearMessages(); }}><AlertTriangle size={15} /> تنبيهات المخزون</button>
                 </>
               )}
             </div>
@@ -1908,6 +2010,8 @@ export default function App() {
             {adminError && <div className="vyron-error" style={{ marginBottom: 12 }}>{adminError}</div>}
             {adminMessage && <div className="vyron-success" style={{ marginBottom: 12 }}>{adminMessage}</div>}
             {uploading && <div className="vyron-success" style={{ marginBottom: 12 }}>جارٍ رفع الصورة...</div>}
+
+            <AdminExtensions tab={adminTab} isOwner={isOwner} products={adminProducts.length ? adminProducts : products} />
 
             {/* إعدادات التواصل */}
             {adminTab === 'settings' && isOwner && (
@@ -2442,12 +2546,12 @@ export default function App() {
                 السعر عند الاستفسار
               </label>
               {!productForm.ask_price && (
-                <label>سعر البيع بالدولار
+                <label>سعر البيع بالليرة السورية
                   <input type="number" min="0" step="0.01" value={productForm.price}
                     onChange={(e) => setProductForm({ ...productForm, price: e.target.value })} />
                 </label>
               )}
-              <label>سعر الشراء (للحسابات الداخلية)
+              <label>تكلفة الشراء (للحسابات الداخلية — بالليرة السورية)
                 <input type="number" min="0" step="0.01" value={productForm.purchase_price}
                   onChange={(e) => setProductForm({ ...productForm, purchase_price: e.target.value })} />
               </label>
@@ -2455,11 +2559,17 @@ export default function App() {
                 <input type="number" min="0" step="0.01" value={productForm.extra_cost}
                   onChange={(e) => setProductForm({ ...productForm, extra_cost: e.target.value })} />
               </label>
-              <label>المقاسات (افصل بينها بفاصلة أو فاصلة عربية)
+              <div className="vyron-size-editor">
+                <label>قالب المقاسات حسب نوع المنتج</label>
+                {suggestedSizes.length > 0 ? (
+                  <div className="vyron-size-chips">{suggestedSizes.map((size) => <button type="button" key={size} className={selectedFormSizes.includes(size) ? 'selected' : ''} onClick={() => toggleProductSize(size)}>{size}</button>)}</div>
+                ) : <small>اختر قسماً مثل الملابس أو الأحذية لعرض قالب المقاسات المناسب، أو أدخل المقاسات يدوياً.</small>}
+                <label>المقاسات المختارة أو المخصصة</label>
                 <input value={productForm.sizes}
                   onChange={(e) => setProductForm({ ...productForm, sizes: e.target.value })}
-                  placeholder="S, M, L, XL" />
-              </label>
+                  placeholder="مثلاً: S, M, L أو 40, 41, 42" />
+                <small>يمكنك الجمع بين المقاسات الجاهزة والمخصصة. المقاسات القديمة للمنتجات محفوظة كما هي.</small>
+              </div>
               <label>الألوان (افصل بينها بفاصلة أو فاصلة عربية)
                 <input value={productForm.colors}
                   onChange={(e) => setProductForm({ ...productForm, colors: e.target.value })}
@@ -2472,7 +2582,7 @@ export default function App() {
               </label>
               {productForm.discount_active && (
                 <>
-                  <label>سعر الخصم بالدولار
+                  <label>سعر الخصم بالليرة السورية
                     <input type="number" min="0" step="0.01" value={productForm.discount_price}
                       onChange={(e) => setProductForm({ ...productForm, discount_price: e.target.value })} />
                   </label>
