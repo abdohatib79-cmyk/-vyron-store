@@ -68,7 +68,7 @@ const emptyCategory = {
 
 const emptyProduct = {
   category_id: '', name: '', description: '', image_url: '',
-  price: '', ask_price: false, sizes: '', colors: '',
+  price: '', sale_currency: 'SYP', ask_price: false, sizes: '', colors: '',
   purchase_price: '0', extra_cost: '0',
   discount_active: false, discount_price: '', discount_end: '',
   visible: true
@@ -122,8 +122,8 @@ export default function App() {
   const [localCampaigns, setLocalCampaigns] = useState([]);
   const [localOutfits, setLocalOutfits] = useState([]);
   const [adminBanners, setAdminBanners] = useState([]);
-  const [storeSettings, setStoreSettings] = useState({ whatsapp_number: '', contact_url: '', social_links: {} });
-  const [settingsForm, setSettingsForm] = useState({ whatsapp_number: '', contact_url: '' });
+  const [storeSettings, setStoreSettings] = useState({ whatsapp_number: '', contact_url: '', social_links: {}, exchange_rate: null });
+  const [settingsForm, setSettingsForm] = useState({ whatsapp_number: '', contact_url: '', exchange_rate: '' });
 
   const [categoriesLoading, setCategoriesLoading] = useState(true);
   const [productsLoading, setProductsLoading] = useState(true);
@@ -205,7 +205,7 @@ export default function App() {
         supabase.from('products')
           .select(`
             id,category_id,name,description,image_url,
-            price,ask_price,sizes,colors,discount_active,
+            price,sale_currency,ask_price,sizes,colors,discount_active,
             discount_price,discount_end,views_count,cart_count,
             created_at,visible
           `)
@@ -213,7 +213,7 @@ export default function App() {
           .order('created_at', { ascending: false }),
         supabase.from('banners').select('*')
           .eq('visible', true).order('sort_order', { ascending: true }),
-        supabase.from('store_settings').select('whatsapp_number,social_links').eq('id', 1).maybeSingle()
+        supabase.from('store_settings').select('whatsapp_number,social_links,exchange_rate').eq('id', 1).maybeSingle()
       ]);
 
       if (categoryResult.error) {
@@ -244,7 +244,8 @@ export default function App() {
         const nextSettings = {
           whatsapp_number: settingsResult.data.whatsapp_number || '',
           contact_url: settingsResult.data.social_links?.contact_url || '',
-          social_links: settingsResult.data.social_links || {}
+          social_links: settingsResult.data.social_links || {},
+          exchange_rate: settingsResult.data.exchange_rate ?? null
         };
         setStoreSettings(nextSettings);
         setSettingsForm(nextSettings);
@@ -460,7 +461,21 @@ export default function App() {
     (item) => item.parent_id === selectedCategory && item.visible
   );
 
-  const getProductPrice = (product) => Number(isDiscountActive(product) ? product.discount_price : product.price);
+  const getProductPrice = (product) => {
+    const rawPrice = Number(isDiscountActive(product) ? product.discount_price : product.price);
+    if (!Number.isFinite(rawPrice)) return null;
+    if (product.sale_currency === 'USD') {
+      const rate = Number(storeSettings.exchange_rate);
+      if (!Number.isFinite(rate) || rate <= 0) return null;
+      return Math.round(rawPrice * rate);
+    }
+    return rawPrice;
+  };
+  const getCartItemPrice = (item) => {
+    const currentProduct = products.find((product) => product.id === item.product_id)
+      || adminProducts.find((product) => product.id === item.product_id);
+    return currentProduct ? getProductPrice(currentProduct) : Number(item.unit_price || 0);
+  };
   const getProductSizes = (product) => normalizeProductOptions(product.sizes);
   const productCategoryName = allCategories.find((item) => item.id === productForm.category_id)?.name || '';
   const suggestedSizes = getSizePreset(productCategoryName);
@@ -471,7 +486,7 @@ export default function App() {
   };
   const getProductColors = (product) => normalizeProductOptions(product.colors);
   useEffect(() => { try { localStorage.setItem('vyron-cart', JSON.stringify(cart)); } catch { /* storage unavailable */ } }, [cart]);
-  const cartTotal = cart.reduce((sum, item) => sum + item.unit_price * item.quantity, 0);
+  const cartTotal = cart.reduce((sum, item) => sum + (Number(getCartItemPrice(item)) || 0) * item.quantity, 0);
   const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
 
   const openCategoryPage = (categoryId) => { setSelectedCategory(categoryId); setStorePage('category'); window.scrollTo({ top: 0, behavior: 'smooth' }); };
@@ -494,11 +509,16 @@ export default function App() {
       setStorePage('cart');
       return;
     }
+    const currentUnitPrice = getProductPrice(product);
+    if (currentUnitPrice == null) {
+      setCheckoutError('سعر صرف الدولار غير مضبوط حالياً. لا يمكن إضافة هذا المنتج للسلة.');
+      return;
+    }
     const key = `${product.id}__${size}__${color}`;
     setCart((old) => {
       const existing = old.find((item) => item.key === key);
       if (existing) return old.map((item) => item.key === key ? { ...item, quantity: item.quantity + 1 } : item);
-      return [...old, { key, product_id: product.id, product_name: product.name, image_url: product.image_url || null, unit_price: getProductPrice(product), quantity: 1, size: size || null, color: color || null }];
+      return [...old, { key, product_id: product.id, product_name: product.name, image_url: product.image_url || null, unit_price: currentUnitPrice, quantity: 1, size: size || null, color: color || null }];
     });
     setOptionProduct(null);
     setCartOpen(false);
@@ -514,6 +534,10 @@ export default function App() {
     setCheckoutError('');
     setCheckoutSuccess('');
     if (!cart.length) { setCheckoutError('السلة فارغة.'); return; }
+    if (cart.some((item) => getCartItemPrice(item) == null)) {
+      setCheckoutError('سعر صرف الدولار غير مضبوط. يرجى التواصل مع المتجر قبل إتمام الطلب.');
+      return;
+    }
     setCheckoutLoading(true);
     try {
       const items = cart.map(({ product_id, quantity, size, color }) => ({ product_id, quantity, size, color }));
@@ -527,7 +551,7 @@ export default function App() {
       if (error) throw error;
       if (!data?.success) throw new Error(data?.message || 'تعذر إنشاء الطلب.');
       const orderNumber = data.order_number;
-      const lines = cart.map((item) => `- ${item.product_name} × ${item.quantity}${item.size ? ` | المقاس: ${item.size}` : ''}${item.color ? ` | اللون: ${item.color}` : ''} = ${formatPrice(item.unit_price * item.quantity)}`).join('\n');
+      const lines = cart.map((item) => `- ${item.product_name} × ${item.quantity}${item.size ? ` | المقاس: ${item.size}` : ''}${item.color ? ` | اللون: ${item.color}` : ''} = ${formatPrice(getCartItemPrice(item) * item.quantity)}`).join('\n');
       const message = `طلب جديد من VYRON STORE\nرقم الطلب: ${orderNumber}\nالاسم: ${checkoutForm.customer_name}\nالهاتف: ${checkoutForm.phone}\nالمحافظة: ${checkoutForm.governorate}\nالمنطقة: ${checkoutForm.area}\n\nالمنتجات:\n${lines}\n\nالإجمالي: ${formatPrice(data.total)}`;
       setCheckoutSuccess(`تم حفظ طلبك بنجاح. رقم الطلب: ${orderNumber}`);
       setCart([]);
@@ -752,6 +776,12 @@ export default function App() {
     clearMessages();
     const whatsapp = settingsForm.whatsapp_number.trim().replace(/[^0-9]/g, '');
     const contactUrl = settingsForm.contact_url.trim();
+    const exchangeRate = settingsForm.exchange_rate === '' ? null : Number(settingsForm.exchange_rate);
+    if (exchangeRate !== null && (!Number.isFinite(exchangeRate) || exchangeRate <= 0)) {
+      setAdminError('أدخل سعر صرف صحيحاً وأكبر من صفر.');
+      setSaving(false);
+      return;
+    }
     if (contactUrl && !/^https?:\/\//i.test(contactUrl)) {
       setAdminError('رابط التواصل يجب أن يبدأ بـ https:// أو http://');
       setSaving(false);
@@ -759,11 +789,12 @@ export default function App() {
     }
     const { error } = await supabase.from('store_settings').update({
       whatsapp_number: whatsapp,
+      exchange_rate: exchangeRate,
       social_links: { ...(storeSettings.social_links || {}), contact_url: contactUrl }
     }).eq('id', 1);
     if (error) setAdminError(`تعذر حفظ إعدادات التواصل: ${getErrorMessage(error)}`);
     else {
-      const updated = { whatsapp_number: whatsapp, contact_url: contactUrl, social_links: { ...(storeSettings.social_links || {}), contact_url: contactUrl } };
+      const updated = { whatsapp_number: whatsapp, contact_url: contactUrl, exchange_rate: exchangeRate, social_links: { ...(storeSettings.social_links || {}), contact_url: contactUrl } };
       setStoreSettings(updated);
       setSettingsForm(updated);
       setAdminMessage('تم حفظ إعدادات التواصل بنجاح.');
@@ -810,6 +841,7 @@ export default function App() {
       description: product.description || '',
       image_url: product.image_url || '',
       price: product.price ?? '',
+      sale_currency: product.sale_currency || 'SYP',
       ask_price: product.ask_price ?? false,
       sizes: normalizeProductOptions(product.sizes).join(', '),
       colors: normalizeProductOptions(product.colors).join(', '),
@@ -845,6 +877,7 @@ export default function App() {
       description: productForm.description.trim(),
       image_url: productForm.image_url.trim() || null,
       price: productForm.ask_price || productForm.price === '' ? null : Number(productForm.price),
+      sale_currency: productForm.sale_currency === 'USD' ? 'USD' : 'SYP',
       ask_price: Boolean(productForm.ask_price),
       sizes: parseList(productForm.sizes),
       colors: parseList(productForm.colors),
@@ -1338,8 +1371,8 @@ export default function App() {
             {product.ask_price
               ? <span className="vyron-ask-price">استفسر عن السعر</span>
               : <>
-                {discounted && <span className="vyron-old-price">{formatPrice(product.price)}</span>}
-                <strong>{formatPrice(currentPrice)}</strong>
+                {discounted && <span className="vyron-old-price">{product.sale_currency === 'USD' && !(Number(storeSettings.exchange_rate) > 0) ? '—' : formatPrice(product.sale_currency === 'USD' ? Math.round(Number(product.price) * Number(storeSettings.exchange_rate)) : product.price)}</span>}
+                <strong>{getProductPrice(product) == null ? 'سعر الصرف غير مضبوط' : formatPrice(getProductPrice(product))}</strong>
               </>}
           </div>
           {getProductSizes(product).length > 0 &&
@@ -1752,9 +1785,9 @@ export default function App() {
             {checkoutSuccess && <div className="vyron-cart-success">{checkoutSuccess}</div>}
             {!cart.length ? <div className="empty-products"><ShoppingBag size={35}/><h3>سلتك فارغة حالياً</h3><p>أضف المنتجات التي تناسبك وسنحتفظ بها على هذا الجهاز.</p><button className="vyron-admin-btn" onClick={goHome}>استكشف المنتجات</button></div> : <>
               <div className="vyron-cart-list">{cart.map((item) => <div className="vyron-cart-row" key={item.key}>
-                {item.image_url && <img src={item.image_url} alt={item.product_name}/>}<div className="vyron-cart-details"><strong>{item.product_name}</strong><small>{item.size ? `المقاس: ${item.size} ` : ''}{item.color ? `اللون: ${item.color}` : ''}</small><small>{formatPrice(item.unit_price)} × {item.quantity}</small></div>
+                {item.image_url && <img src={item.image_url} alt={item.product_name}/>}<div className="vyron-cart-details"><strong>{item.product_name}</strong><small>{item.size ? `المقاس: ${item.size} ` : ''}{item.color ? `اللون: ${item.color}` : ''}</small><small>{formatPrice(getCartItemPrice(item))} × {item.quantity}</small></div>
                 <div className="vyron-cart-controls"><button aria-label="تقليل الكمية" onClick={() => changeCartQuantity(item.key,-1)}>−</button><b>{item.quantity}</b><button aria-label="زيادة الكمية" onClick={() => changeCartQuantity(item.key,1)}>+</button><button aria-label="حذف المنتج" onClick={() => removeCartItem(item.key)}>×</button></div>
-                <strong>{formatPrice(item.unit_price * item.quantity)}</strong>
+                <strong>{formatPrice(getCartItemPrice(item) * item.quantity)}</strong>
               </div>)}</div>
               <div className="vyron-cart-total"><span>الإجمالي قبل تأكيد الطلب</span><strong>{formatPrice(cartTotal)}</strong></div>
               <div className="vyron-cart-page-actions"><button className="vyron-admin-btn" onClick={() => setCheckoutOpen(true)}>متابعة إلى إتمام الطلب</button><button className="vyron-secondary-btn" onClick={() => { if (window.confirm('هل تريد إفراغ السلة؟')) setCart([]); }}>إفراغ السلة</button></div>
@@ -1807,7 +1840,7 @@ export default function App() {
             {selectedProductDetail.image_url && <img src={selectedProductDetail.image_url} alt={selectedProductDetail.name} className="vyron-detail-image"/>}
             <span className="section-kicker">VYRON PRODUCT</span><h2>{selectedProductDetail.name}</h2>
             <p>{selectedProductDetail.description || 'تفاصيل المنتج من متجر فيرون.'}</p>
-            <strong>{selectedProductDetail.ask_price ? 'استفسر عن السعر' : formatPrice(getProductPrice(selectedProductDetail))}</strong>
+            <strong>{selectedProductDetail.ask_price ? 'استفسر عن السعر' : getProductPrice(selectedProductDetail) == null ? 'سعر الصرف غير مضبوط' : formatPrice(getProductPrice(selectedProductDetail))}</strong>
             <div className="vyron-detail-options">{getProductSizes(selectedProductDetail).map((size) => <span key={size}>{size}</span>)}</div>
             <div className="vyron-detail-options">{getProductColors(selectedProductDetail).map((color) => <span key={color}>{color}</span>)}</div>
             {getProductSizes(selectedProductDetail).length > 0 && <button className="vyron-size-guide-link" onClick={() => setSizeGuideOpen(true)}>دليل المقاسات</button>}
@@ -1867,7 +1900,7 @@ export default function App() {
             {!cart.length ? <p>السلة فارغة حالياً.</p> : <>
               <div className="vyron-cart-list">{cart.map((item) => <div className="vyron-cart-row" key={item.key}>
                 {item.image_url && <img src={item.image_url} alt={item.product_name} />}
-                <div className="vyron-cart-details"><strong>{item.product_name}</strong><small>{item.size ? `المقاس: ${item.size} ` : ''}{item.color ? `اللون: ${item.color}` : ''}</small><small>{formatPrice(item.unit_price)} × {item.quantity}</small></div>
+                <div className="vyron-cart-details"><strong>{item.product_name}</strong><small>{item.size ? `المقاس: ${item.size} ` : ''}{item.color ? `اللون: ${item.color}` : ''}</small><small>{formatPrice(getCartItemPrice(item))} × {item.quantity}</small></div>
                 <div className="vyron-cart-controls"><button onClick={() => changeCartQuantity(item.key, -1)}>−</button><b>{item.quantity}</b><button onClick={() => changeCartQuantity(item.key, 1)}>+</button><button onClick={() => removeCartItem(item.key)}>×</button></div>
               </div>)}</div>
               <div className="vyron-cart-total"><span>الإجمالي</span><strong>{formatPrice(cartTotal)}</strong></div>
@@ -2023,6 +2056,12 @@ export default function App() {
                       onChange={(e) => setSettingsForm({ ...settingsForm, whatsapp_number: e.target.value })}
                       placeholder="مثال: 9639XXXXXXXX" />
                   </label>
+                  <label>سعر صرف الدولار مقابل الليرة السورية
+                    <input type="number" min="0" step="0.01" value={settingsForm.exchange_rate ?? ''}
+                      onChange={(e) => setSettingsForm({ ...settingsForm, exchange_rate: e.target.value })}
+                      placeholder="أدخل سعر الصرف الحالي" />
+                  </label>
+                  <small>يُطبّق سعر الصرف على المنتجات المسعّرة بالدولار فقط. أسعار المنتجات بالليرة لا تتغير.</small>
                   <label>رابط «تواصل معنا» (اختياري)
                     <input type="url" value={settingsForm.contact_url}
                       onChange={(e) => setSettingsForm({ ...settingsForm, contact_url: e.target.value })}
@@ -2413,7 +2452,7 @@ export default function App() {
                         {adminProducts.map((product) => (
                           <tr key={product.id}>
                             <td>{product.name}</td>
-                            <td>{product.ask_price ? 'استفسار' : formatPrice(isDiscountActive(product) ? product.discount_price : product.price)}</td>
+                            <td>{product.ask_price ? 'استفسار' : `${Number(isDiscountActive(product) ? product.discount_price : product.price || 0).toLocaleString('en-US')} ${product.sale_currency === 'USD' ? '$' : 'ل.س'}`}</td>
                             <td>{Number(product.stock_quantity || 0)} قطعة</td>
                             <td>{allCategories.find((c) => c.id === product.category_id)?.name || '—'}</td>
                             <td><span className={`vyron-pill ${product.visible ? '' : 'off'}`}>{product.visible ? 'ظاهر' : 'مخفي'}</span></td>
@@ -2546,10 +2585,19 @@ export default function App() {
                 السعر عند الاستفسار
               </label>
               {!productForm.ask_price && (
-                <label>سعر البيع بالليرة السورية
-                  <input type="number" min="0" step="0.01" value={productForm.price}
-                    onChange={(e) => setProductForm({ ...productForm, price: e.target.value })} />
-                </label>
+                <>
+                  <label>عملة سعر البيع
+                    <select value={productForm.sale_currency || 'SYP'}
+                      onChange={(e) => setProductForm({ ...productForm, sale_currency: e.target.value })}>
+                      <option value="SYP">الليرة السورية</option>
+                      <option value="USD">الدولار الأمريكي</option>
+                    </select>
+                  </label>
+                  <label>سعر البيع {productForm.sale_currency === 'USD' ? 'بالدولار الأمريكي' : 'بالليرة السورية'}
+                    <input type="number" min="0" step="0.01" value={productForm.price}
+                      onChange={(e) => setProductForm({ ...productForm, price: e.target.value })} />
+                  </label>
+                </>
               )}
               <label>تكلفة الشراء (للحسابات الداخلية — بالليرة السورية)
                 <input type="number" min="0" step="0.01" value={productForm.purchase_price}
@@ -2582,7 +2630,7 @@ export default function App() {
               </label>
               {productForm.discount_active && (
                 <>
-                  <label>سعر الخصم بالليرة السورية
+                  <label>سعر الخصم {productForm.sale_currency === 'USD' ? 'بالدولار الأمريكي' : 'بالليرة السورية'}
                     <input type="number" min="0" step="0.01" value={productForm.discount_price}
                       onChange={(e) => setProductForm({ ...productForm, discount_price: e.target.value })} />
                   </label>
