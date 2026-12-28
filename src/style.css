@@ -1013,3 +1013,130 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 .vyron-banner-slider .vyron-banner-card img{width:100%;max-height:440px;object-fit:cover;display:block}
 .vyron-banner-controls{display:flex;align-items:center;justify-content:center;gap:16px;margin-top:12px;color:#aaa}
 .vyron-banner-controls button{width:34px;height:34px;border:1px solid rgba(198,166,106,.5);background:#151515;color:var(--gold);font-size:22px;cursor:pointer}
+
+/* Detailed men's sizing presets */
+.vyron-size-editor{display:grid;gap:10px;padding:14px;border:1px solid rgba(198,166,106,.25);background:#111;border-radius:8px}
+.vyron-size-editor>label{font-weight:800;color:#eee;font-size:13px}
+.vyron-size-editor small{color:#999;line-height:1.8}
+.vyron-size-chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.vyron-size-chips button,.vyron-size-chips span{min-width:48px;padding:8px 12px;border:1px solid #555;background:#191919;color:#ddd;border-radius:5px;text-align:center}
+.vyron-size-chips button.selected{border-color:var(--gold);background:rgba(198,166,106,.16);color:var(--gold);box-shadow:inset 0 0 0 1px var(--gold)}
+.vyron-size-guide h3{margin:18px 0 8px;color:var(--gold);font-size:15px}
+.vyron-size-guide .vyron-size-chips{margin:10px 0 16px}
+
+/* VYRON admin extension workspace */
+.vx-section{display:grid;gap:18px;color:#eee}.vx-section>header{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;padding:4px 0 14px;border-bottom:1px solid #303030}.vx-section>header h3{display:flex;align-items:center;gap:9px;margin:0 0 7px;font-size:19px;color:#f4f4f4}.vx-section>header h3 svg{color:var(--gold);width:20px}.vx-section>header p{margin:0;color:#999;font-size:12px;line-height:1.8}.vx-tag{display:inline-flex;align-items:center;padding:6px 9px;border:1px solid rgba(198,166,106,.35);color:var(--gold);font-size:11px;white-space:nowrap;border-radius:4px}.vx-two{display:grid;grid-template-columns: minmax(260px,.9fr) minmax(300px,1.1fr);gap:14px}.vx-panel{padding:18px;background:#111;border:1px solid #303030;border-radius:8px;min-width:0}.vx-panel h4{margin:0 0 16px;color:#eee;font-size:15px}.vx-form{display:grid;gap:13px}.vx-form label{display:grid;gap:7px;color:#cfcfcf;font-size:12px}.vx-form input,.vx-form select,.vx-form textarea,.vx-section select{width:100%;min-width:0;padding:11px 12px;background:#090909;border:1px solid #3a3a3a;border-radius:5px;color:#eee;outline:none}.vx-form input:focus,.vx-form select:focus,.vx-form textarea:focus{border-color:var(--gold)}.vx-form textarea{min-height:78px;resize:vertical}.vx-inline{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.vx-primary{display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:11px 15px;background:var(--gold);border:1px solid var(--gold);color:#111;font-weight:800;border-radius:5px;cursor:pointer}.vx-primary svg{width:15px;height:15px}.vx-ghost{background:transparent;border:1px solid #454545;color:#ccc;border-radius:4px;padding:7px 10px;cursor:pointer}.vx-listrow{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid #292929}.vx-listrow:last-child{border-bottom:0}.vx-listrow>div{display:grid;gap:5px;min-width:0}.vx-listrow b{font-size:13px}.vx-listrow small{font-size:11px;color:#999;line-height:1.6}.vx-listrow strong{font-size:12px;color:var(--gold);white-space:nowrap}.vx-empty{padding:26px 14px;text-align:center;color:#888;font-size:12px;line-height:1.9;border:1px dashed #3b3b3b;border-radius:6px}.vx-hint{margin:0;color:#8d8d8d;font-size:11px;line-height:1.9}.vx-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.vx-metric{display:grid;gap:7px;padding:16px;background:#111;border:1px solid #303030;border-radius:7px}.vx-metric span{font-size:11px;color:#aaa}.vx-metric strong{font-size:22px;color:var(--gold)}.vx-metric small{font-size:10px;color:#777;line-height:1.5}.vx-shortcuts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}.vx-shortcuts span{padding:12px;background:#191919;border:1px solid #303030;border-radius:5px;color:#ccc;font-size:12px}.vx-stage-list{display:grid;gap:8px}.vx-stage{display:flex;align-items:center;gap:12px;padding:11px;background:#191919;border:1px solid #303030;border-radius:5px}.vx-stage>span{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:rgba(198,166,106,.14);color:var(--gold);font-size:12px}.vx-stage b{flex:1;font-size:13px}.vx-stage-add{align-items:end;margin-top:16px}.vx-check{display:flex!important;align-items:center;gap:8px!important}.vx-check input{width:auto!important;accent-color:var(--gold)}
+@media(max-width:850px){.vx-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.vx-two{grid-template-columns:1fr}.vx-shortcuts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.vx-section>header{flex-direction:column}.vx-inline{grid-template-columns:1fr}.vx-metrics{gap:8px}.vx-metric{padding:12px}.vx-metric strong{font-size:18px}.vx-shortcuts{grid-template-columns:1fr}.vx-stage-add{align-items:stretch}}
+
+/* Core administration shell */
+.vyron-dashboard{position:fixed;inset:0;z-index:1000;overflow:auto;background:#080808;color:#f4f4f4;padding:clamp(10px,2vw,24px)}
+.vyron-dashboard-inner{width:min(1500px,100%);margin:0 auto;min-height:100%;background:#0d0d0d;border:1px solid #292929;border-radius:10px;padding:clamp(12px,2vw,24px)}
+.vyron-dashboard-head{display:flex;justify-content:space-between;align-items:center;gap:14px;padding-bottom:18px;border-bottom:1px solid #303030}
+.vyron-dashboard-head h2{font-size:clamp(18px,2vw,25px);color:#fff}.vyron-dashboard-head p{margin-top:5px;color:#999;font-size:12px}
+.vyron-dashboard-actions,.vyron-row-actions,.vyron-form-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.vyron-tabs{display:flex;gap:7px;overflow-x:auto;padding:15px 0;margin-bottom:15px;border-bottom:1px solid #292929;scrollbar-width:thin}
+.vyron-tab{display:inline-flex;align-items:center;justify-content:center;gap:7px;flex:0 0 auto;padding:9px 12px;background:#151515;border:1px solid #333;border-radius:5px;color:#bbb;font-size:12px;cursor:pointer;white-space:nowrap}
+.vyron-tab.active{background:rgba(198,166,106,.13);border-color:var(--gold);color:var(--gold)}
+.vyron-admin-section{padding:16px 0}.vyron-admin-toolbar{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:12px 0 16px}.vyron-admin-toolbar h3,.vyron-admin-toolbar h4{font-size:16px;color:#eee}
+.vyron-admin-btn,.vyron-secondary-btn,.vyron-small-action{display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:5px;padding:9px 12px;font-size:12px;cursor:pointer}
+.vyron-admin-btn{background:var(--gold);border:1px solid var(--gold);color:#111;font-weight:800}.vyron-secondary-btn{background:#171717;border:1px solid #414141;color:#ddd}.vyron-small-action{padding:6px 8px;background:#191919;border:1px solid #393939;color:#ccc;white-space:nowrap}.vyron-small-action.gold{border-color:rgba(198,166,106,.5);color:var(--gold)}.vyron-small-action.danger{border-color:#743c3c;color:#ef8b8b}
+.vyron-filter{background:#151515;color:#eee;border:1px solid #3a3a3a;padding:9px;border-radius:5px}
+.vyron-admin-table-wrap{width:100%;overflow:auto;border:1px solid #303030;border-radius:7px;background:#101010}.vyron-admin-table{width:100%;border-collapse:collapse;min-width:760px;font-size:12px}.vyron-admin-table th{background:#191919;color:var(--gold);font-weight:700;text-align:right;white-space:nowrap}.vyron-admin-table td,.vyron-admin-table th{padding:11px 10px;border-bottom:1px solid #2c2c2c;vertical-align:middle}.vyron-admin-table td{color:#ddd}.vyron-admin-table tr:last-child td{border-bottom:0}.vyron-admin-table tbody tr:hover{background:#171717}
+.vyron-form{display:grid;gap:13px;max-width:680px}.vyron-form label{display:grid;gap:6px;color:#ccc;font-size:12px}.vyron-form input,.vyron-form select,.vyron-form textarea{width:100%;padding:10px 11px;background:#090909;border:1px solid #3b3b3b;border-radius:5px;color:#eee;outline:none}.vyron-form textarea{min-height:85px;resize:vertical}.vyron-form input:focus,.vyron-form select:focus,.vyron-form textarea:focus{border-color:var(--gold)}.vyron-form small{color:#999;line-height:1.8}.vyron-form .vyron-check{display:flex;align-items:center;gap:9px}.vyron-form .vyron-check input{width:auto;accent-color:var(--gold)}.vyron-form-actions{margin-top:6px}
+.vyron-modal-backdrop{position:fixed;inset:0;z-index:1200;display:grid;place-items:center;padding:14px;background:rgba(0,0,0,.82);backdrop-filter:blur(4px)}.vyron-modal{width:min(620px,100%);max-height:92vh;overflow:auto;padding:22px;background:#111;border:1px solid #49402f;border-radius:9px;box-shadow:0 20px 70px #000}.vyron-modal h2{margin-bottom:18px;font-size:20px;color:#fff}
+.vyron-empty-admin{padding:35px 15px;text-align:center;color:#888;border:1px dashed #3a3a3a;border-radius:7px;font-size:13px}.vyron-pill{display:inline-flex;padding:4px 8px;border-radius:20px;background:rgba(68,150,100,.12);color:#8fd0a7;font-size:11px}.vyron-pill.off{background:#292929;color:#999}.vyron-error,.vyron-success{padding:10px 13px;border-radius:5px;font-size:12px}.vyron-error{background:#351b1b;color:#ffb3b3;border:1px solid #713939}.vyron-success{background:#17291e;color:#a8dfb8;border:1px solid #315d3d}
+.vyron-order-detail{margin-top:18px;padding:16px;background:#111;border:1px solid #333;border-radius:7px}.vyron-order-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:15px 0}.vyron-info-box{display:grid;gap:5px;padding:11px;background:#191919;border:1px solid #303030;border-radius:5px}.vyron-info-box small{color:#999;font-size:10px}.vyron-info-box strong{color:#eee;font-size:12px}.vyron-order-links{display:flex;gap:8px;flex-wrap:wrap}.vyron-order-links a{padding:8px 11px;color:var(--gold);border:1px solid rgba(198,166,106,.4);border-radius:4px;font-size:12px}.vyron-admin-table input,.vyron-admin-table select{max-width:150px;background:#090909;border:1px solid #444;color:#eee;padding:7px;border-radius:4px}
+@media(max-width:760px){.vyron-dashboard{padding:0}.vyron-dashboard-inner{border:0;border-radius:0;padding:12px}.vyron-dashboard-head{align-items:flex-start;flex-direction:column}.vyron-dashboard-actions{width:100%}.vyron-dashboard-actions button{flex:1}.vyron-order-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.vyron-admin-toolbar{align-items:flex-start;flex-direction:column}.vyron-admin-toolbar>*{max-width:100%}.vyron-form{max-width:none}}
+@media(max-width:420px){.vyron-order-grid{grid-template-columns:1fr}.vyron-dashboard-head h2{font-size:18px}.vyron-tabs{margin-left:-12px;margin-right:-12px;padding:12px;}}
+
+/* Local draft status for pre-database administration screens */
+.vx-local-notice{padding:10px 13px;border:1px solid rgba(198,166,106,.28);border-right:3px solid var(--gold);background:rgba(198,166,106,.07);color:#c9b991;font-size:11px;line-height:1.8;border-radius:5px}
+
+/* Draft-management controls for the pre-database admin workspace */
+.vx-row-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.vx-row-actions .vx-ghost{white-space:nowrap}
+.vx-delete-draft{border-color:#704040!important;color:#e7a0a0!important}
+.vx-listrow>div:first-child{min-width:0;flex:1}
+.vx-listrow small{display:block;line-height:1.7}
+.vx-listrow .vx-tag{display:inline-flex;margin-top:5px}
+@media(max-width:620px){
+ .vx-listrow{align-items:flex-start;flex-wrap:wrap}
+ .vx-listrow>.vx-row-actions{width:100%}
+ .vx-row-actions .vx-ghost{flex:1}
+}
+
+
+/* UI Update 06: detailed admin utility panels */
+.vx-table-wrap{width:100%;overflow-x:auto;margin:12px 0}
+.vx-table{width:100%;border-collapse:collapse;min-width:560px}
+.vx-table th,.vx-table td{padding:10px 8px;border-bottom:1px solid rgba(255,255,255,.09);text-align:right}
+.vx-table th{color:#d5b56b;font-size:12px;font-weight:700}
+.vx-table td input{width:100%;min-width:70px;box-sizing:border-box;background:#111;border:1px solid #343434;border-radius:8px;padding:9px;color:#fff}
+.vx-size-fields{margin-top:16px}
+.vx-divider{height:1px;background:rgba(255,255,255,.1);margin:18px 0}
+.vx-section .vx-panel>label{display:block;margin:10px 0}
+.vx-section .vx-panel>label input:not([type=checkbox]),.vx-section .vx-panel>label textarea{width:100%;box-sizing:border-box}
+.vx-local-notice{line-height:1.7}
+@media(max-width:640px){
+ .vx-table-wrap{margin-inline:-4px;width:calc(100% + 8px)}
+ .vx-size-fields{display:grid;grid-template-columns:1fr}
+ .vx-section .vx-two{grid-template-columns:minmax(0,1fr)}
+}
+
+
+
+/* Finance workspace — local preview components */
+.vx-subnav{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 18px}
+.vx-subnav button{border:1px solid var(--line,rgba(255,255,255,.12));background:rgba(255,255,255,.035);color:inherit;border-radius:10px;padding:10px 14px;font:inherit;cursor:pointer}
+.vx-subnav button.active{border-color:#b99a5b;background:rgba(185,154,91,.16);color:#e4c98e}
+.vx-four-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:12px 0}
+.vx-four-grid>div{display:grid;gap:5px;padding:12px;border:1px solid var(--line,rgba(255,255,255,.12));border-radius:10px;background:rgba(255,255,255,.025)}
+.vx-four-grid span,.vx-distribution small{color:var(--muted,#aaa);font-size:12px}
+.vx-four-grid strong{font-size:14px;overflow-wrap:anywhere}
+.vx-distribution{padding:14px 0;border-bottom:1px solid var(--line,rgba(255,255,255,.1))}
+.vx-distribution:last-child{border-bottom:0}
+@media(max-width:650px){.vx-four-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.vx-subnav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.vx-subnav button{font-size:12px;padding:9px 6px}}
+
+/* Per-order preparation board */
+.vx-prep-card{padding:16px 0;border-bottom:1px solid var(--line,rgba(255,255,255,.1))}
+.vx-prep-card:last-child{border-bottom:0}
+.vx-prep-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.vx-prep-head>div{display:grid;gap:5px}.vx-prep-head small,.vx-history small{color:var(--muted,#aaa);font-size:12px}
+.vx-progress{display:flex;gap:7px;margin:15px 0;flex-wrap:wrap}
+.vx-progress span{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--line,rgba(255,255,255,.2));color:var(--muted,#aaa);font-size:12px}
+.vx-progress span.done{background:rgba(185,154,91,.2);border-color:#b99a5b;color:#e4c98e}
+.vx-prep-controls{align-items:end}.vx-prep-controls label{flex:1}
+.vx-history{margin-top:12px;border-top:1px solid var(--line,rgba(255,255,255,.08));padding-top:10px}
+.vx-history summary{cursor:pointer;color:#d7bd86}
+.vx-history>div{display:grid;gap:4px;padding:8px 0}
+@media(max-width:600px){.vx-prep-head{flex-direction:column}.vx-prep-controls{display:grid;grid-template-columns:1fr 1fr}.vx-prep-controls label{grid-column:1/-1}}
+
+/* Combined admin workflow update: returns, supplier scorecards, dashboard and print slip */
+.vx-score-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:12px 0}
+.vx-score-grid>div{display:flex;justify-content:space-between;gap:6px;padding:9px;border:1px solid var(--line,rgba(255,255,255,.12));border-radius:9px}
+.vx-score-grid span,.vx-supplier-summary small,.vx-history-entry small{font-size:12px;color:var(--muted,#aaa)}
+.vx-supplier-summary{padding:14px 0;border-bottom:1px solid var(--line,rgba(255,255,255,.1))}
+.vx-supplier-summary:last-child{border-bottom:0}
+.vx-return-row{align-items:center}
+.vx-return-detail{margin-top:16px}
+.vx-history-entry{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line,rgba(255,255,255,.08))}
+.vx-print-only{display:none}
+@media(max-width:650px){.vx-score-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.vx-return-row{align-items:flex-start}}
+@media print{
+  body *{visibility:hidden!important}
+  .vx-print-only,.vx-print-only *{visibility:visible!important}
+  .vx-print-only{display:block!important;position:absolute;inset:0 auto auto 0;width:100%;padding:28px;color:#111!important;background:#fff!important;font-family:Arial,sans-serif;direction:rtl}
+  .vx-print-only h2,.vx-print-only h3{text-align:center}
+  .vx-print-only p{padding:7px 0;border-bottom:1px solid #ddd}
+  @page{size:A4;margin:14mm}
+}
+
+/* Update 10: purchasing, inventory ledger, invoices and reports */
+.vx-invoice-preview{background:rgba(255,255,255,.025)}
+.vx-invoice-preview h3{color:#e2c88e}
+.vx-invoice-preview p{line-height:1.8}
+.vx-table td{vertical-align:middle}
+@media print{
+  .vx-invoice-preview,.vx-return-detail{display:none!important}
+}
