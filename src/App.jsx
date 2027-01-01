@@ -9,6 +9,8 @@ import {
 } from 'lucide-react';
 import { supabase } from './supabase.js';
 import AdminExtensions from './AdminExtensions.jsx';
+import FinanceWorkspace from './FinanceWorkspace.jsx';
+import PartnerManager from './PartnerManager.jsx';
 
 const BUCKET = 'vyron-images';
 // توحيد خيارات المنتجات القديمة والجديدة سواء كانت نصاً أو مصفوفة.
@@ -86,7 +88,8 @@ const emptySupplier = {
 
 const emptyPurchase = {
   supplier_id: '', product_id: '', product_name: '', quantity: '1',
-  unit_purchase_price: '', extra_cost_total: '0',
+  unit_purchase_price: '', extra_cost_total: '0', purchase_currency: 'USD',
+  exchange_rate: '', request_key: '',
   purchased_at: new Date().toISOString().slice(0, 10), notes: ''
 };
 
@@ -1163,6 +1166,9 @@ export default function App() {
     setPurchaseForm({
       ...emptyPurchase,
       supplier_id: supplier?.id || '',
+      purchase_currency: 'USD',
+      exchange_rate: Number(storeSettings.exchange_rate) > 0 ? String(storeSettings.exchange_rate) : '',
+      request_key: crypto.randomUUID(),
       purchased_at: new Date().toISOString().slice(0, 10)
     });
     setPurchaseFormOpen(true);
@@ -1180,6 +1186,9 @@ export default function App() {
       product_name: purchase.product_name || '', quantity: String(purchase.quantity ?? 1),
       unit_purchase_price: String(purchase.unit_purchase_price ?? ''),
       extra_cost_total: String(purchase.extra_cost_total ?? 0),
+      purchase_currency: purchase.purchase_currency || 'USD',
+      exchange_rate: purchase.exchange_rate_at_purchase == null ? '' : String(purchase.exchange_rate_at_purchase),
+      request_key: '',
       purchased_at: purchase.purchased_at || new Date().toISOString().slice(0, 10),
       notes: purchase.notes || ''
     });
@@ -1210,6 +1219,22 @@ export default function App() {
       return;
     }
 
+    const currency = purchaseForm.purchase_currency;
+    const exchangeRate = purchaseForm.exchange_rate === ''
+      ? Number(storeSettings.exchange_rate)
+      : Number(purchaseForm.exchange_rate);
+
+    if (!editingPurchase && !['USD', 'SYP'].includes(currency)) {
+      setAdminError('اختر عملة شراء صحيحة.');
+      setSaving(false);
+      return;
+    }
+    if (!editingPurchase && currency === 'USD' && (!Number.isFinite(exchangeRate) || exchangeRate <= 0)) {
+      setAdminError('أدخل سعر صرف صحيحاً للدولار أو حدّث سعر الصرف من إعدادات المتجر.');
+      setSaving(false);
+      return;
+    }
+
     const payload = {
       supplier_id: purchaseForm.supplier_id,
       product_id: purchaseForm.product_id || null,
@@ -1223,11 +1248,23 @@ export default function App() {
 
     const result = editingPurchase
       ? await supabase.from('supplier_purchases').update(payload).eq('id', editingPurchase.id)
-      : await supabase.from('supplier_purchases').insert({ ...payload, created_by: session?.user?.id });
+      : await supabase.rpc('create_supplier_purchase', {
+          p_request_key: purchaseForm.request_key || crypto.randomUUID(),
+          p_supplier_id: purchaseForm.supplier_id,
+          p_product_name: productName,
+          p_quantity: quantity,
+          p_unit_purchase_price: unitPrice,
+          p_purchase_currency: currency,
+          p_exchange_rate: currency === 'USD' ? exchangeRate : null,
+          p_extra_cost_total: extraCost,
+          p_purchased_at: purchaseForm.purchased_at,
+          p_notes: purchaseForm.notes.trim(),
+          p_product_id: purchaseForm.product_id || null
+        });
 
     if (result.error) setAdminError(`تعذر حفظ المشتريات: ${getErrorMessage(result.error)}`);
     else {
-      setAdminMessage(editingPurchase ? 'تم تحديث سجل الشراء القديم.' : 'تم تسجيل الشراء وإضافة الكمية إلى المخزون.');
+      setAdminMessage(editingPurchase ? 'تم تحديث سجل الشراء القديم.' : 'تم تسجيل الشراء وإضافة الكمية والحركة المالية عبر قاعدة البيانات.');
       setPurchaseFormOpen(false);
       await loadAdminData();
     }
@@ -2044,7 +2081,9 @@ export default function App() {
             {adminMessage && <div className="vyron-success" style={{ marginBottom: 12 }}>{adminMessage}</div>}
             {uploading && <div className="vyron-success" style={{ marginBottom: 12 }}>جارٍ رفع الصورة...</div>}
 
-            <AdminExtensions tab={adminTab} isOwner={isOwner} products={adminProducts.length ? adminProducts : products} />
+            {adminTab === 'finance' && isOwner
+              ? <FinanceWorkspace supabase={supabase} staffProfiles={staffProfiles} />
+              : <AdminExtensions tab={adminTab} isOwner={isOwner} products={adminProducts.length ? adminProducts : products} />}
 
             {/* إعدادات التواصل */}
             {adminTab === 'settings' && isOwner && (
@@ -2347,59 +2386,8 @@ export default function App() {
                 </table></div>
               </>
             )}
-
             {/* إدارة الشركاء */}
-            {adminTab === 'partners' && isOwner && (
-              <>
-                <div className="vyron-admin-toolbar">
-                  <h3>إدارة حسابات الشركاء</h3>
-                  <span style={{ color: '#999', fontSize: 12 }}>يمكنك تعديل الاسم وتفعيل أو تعطيل الحساب.</span>
-                </div>
-                {staffProfiles.filter((item) => item.role === 'partner').length === 0
-                  ? <div className="vyron-empty-admin">لا توجد حسابات شركاء حالياً.</div>
-                  : <div className="vyron-admin-table-wrap">
-                    <table className="vyron-admin-table">
-                      <thead><tr>
-                        <th>اسم الشريك</th><th>الدور</th><th>حالة الحساب</th><th>تعديل الاسم</th><th>الإجراءات</th>
-                      </tr></thead>
-                      <tbody>
-                        {staffProfiles.filter((item) => item.role === 'partner').map((partner) => (
-                          <tr key={partner.id}>
-                            <td>{partner.full_name || 'بدون اسم'}</td>
-                            <td>شريك</td>
-                            <td>
-                              <span className={`vyron-pill ${partner.active ? '' : 'off'}`}>
-                                {partner.active ? 'مفعّل' : 'معطّل'}
-                              </span>
-                            </td>
-                            <td>
-                              <input className="vyron-partner-input"
-                                value={editingPartnerNames[partner.id] ?? partner.full_name ?? ''}
-                                onChange={(e) => setEditingPartnerNames((old) => ({
-                                  ...old, [partner.id]: e.target.value
-                                }))}
-                              />
-                            </td>
-                            <td><div className="vyron-row-actions">
-                              <button className="vyron-small-action gold"
-                                disabled={saving}
-                                onClick={() => savePartnerName(partner)}>
-                                <Save size={13} /> حفظ الاسم
-                              </button>
-                              <button className={`vyron-small-action ${partner.active ? 'danger' : 'gold'}`}
-                                disabled={saving}
-                                onClick={() => togglePartnerActive(partner)}>
-                                {partner.active ? <EyeOff size={13} /> : <Eye size={13} />}
-                                {partner.active ? 'تعطيل' : 'تفعيل'}
-                              </button>
-                            </div></td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>}
-              </>
-            )}
+            {adminTab === 'partners' && isOwner && <PartnerManager supabase={supabase} partners={staffProfiles} onRefresh={loadAdminData} />}
 
             {/* الأقسام */}
             {adminTab === 'categories' && isOwner && (
@@ -2792,14 +2780,27 @@ export default function App() {
                 <input required type="number" min="1" step="1" value={purchaseForm.quantity}
                   onChange={(e) => setPurchaseForm({ ...purchaseForm, quantity: e.target.value })} />
               </label>
-              <label>سعر شراء القطعة بالدولار
+              {!editingPurchase && <label>عملة الشراء
+                <select value={purchaseForm.purchase_currency}
+                  onChange={(e) => setPurchaseForm({ ...purchaseForm, purchase_currency: e.target.value })}>
+                  <option value="USD">دولار أمريكي (USD)</option>
+                  <option value="SYP">ليرة سورية (SYP)</option>
+                </select>
+              </label>}
+              <label>سعر شراء القطعة ({purchaseForm.purchase_currency === 'USD' ? 'دولار' : 'ليرة سورية'})
                 <input required type="number" min="0" step="0.01" value={purchaseForm.unit_purchase_price}
                   onChange={(e) => setPurchaseForm({ ...purchaseForm, unit_purchase_price: e.target.value })} />
               </label>
-              <label>التكاليف الإضافية الإجمالية بالدولار
+              <label>التكاليف الإضافية الإجمالية ({purchaseForm.purchase_currency === 'USD' ? 'دولار' : 'ليرة سورية'})
                 <input type="number" min="0" step="0.01" value={purchaseForm.extra_cost_total}
                   onChange={(e) => setPurchaseForm({ ...purchaseForm, extra_cost_total: e.target.value })} />
               </label>
+              {!editingPurchase && purchaseForm.purchase_currency === 'USD' && <label>سعر صرف الدولار وقت الشراء (ل.س)
+                <input required type="number" min="0.0001" step="0.01" value={purchaseForm.exchange_rate}
+                  onChange={(e) => setPurchaseForm({ ...purchaseForm, exchange_rate: e.target.value })}
+                  placeholder={storeSettings.exchange_rate ? String(storeSettings.exchange_rate) : 'أدخل سعر الصرف'} />
+                <small>السعر الافتراضي من إعدادات المتجر، ويُحفظ مع عملية الشراء كلقطة ثابتة.</small>
+              </label>}
               <label>تاريخ الشراء
                 <input required type="date" value={purchaseForm.purchased_at}
                   onChange={(e) => setPurchaseForm({ ...purchaseForm, purchased_at: e.target.value })} />
