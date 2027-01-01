@@ -54,9 +54,9 @@ export async function onRequestPost({ request, env }) {
 
     const api = env.SUPABASE_URL.replace(/\/$/, "");
 
+    // المفتاح السري الجديد يُرسل في apikey فقط.
     const serviceHeaders = {
       apikey: env.SUPABASE_SERVICE_ROLE_KEY,
-      Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
       "Content-Type": "application/json",
     };
 
@@ -118,6 +118,7 @@ export async function onRequestPost({ request, env }) {
     stage = "request_body";
 
     let body;
+
     try {
       body = await request.json();
     } catch {
@@ -300,6 +301,7 @@ export async function onRequestPost({ request, env }) {
       success: true,
       message: "تم إنشاء حساب الشريك وتفعيله.",
     });
+
   } catch (error) {
     console.error("VYRON_PARTNER_API", JSON.stringify({
       stage,
