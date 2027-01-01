@@ -1,3 +1,4 @@
+
 import React, { useEffect, useMemo, useState } from 'react';
 import { BadgePercent, Boxes, ChartNoAxesCombined, ClipboardCheck, Coins, Gift, History, Layers3, PackageCheck, Plus, RotateCcw, Save, ShieldCheck, ShoppingBasket, Users, X, Ruler, AlertTriangle, Clock3 } from 'lucide-react';
 
@@ -38,6 +39,10 @@ export default function AdminExtensions({ tab, isOwner, products = [] }) {
   const [consentText, setConsentText] = useLocalDraft('cart-consent-text', 'أوافق على تلقي تذكير واحد بخصوص السلة غير المكتملة عبر وسيلة التواصل التي أدخلتها.');
   const [reportPeriod, setReportPeriod] = useState('30');
   const [notice, setNotice] = useState('');
+
+  // إصلاح تعريف prepOrders الناقص الذي كان يسبب الشاشة السوداء في dashboard
+  const [prepOrders] = useLocalDraft('prep-orders', []);
+
   const [filter, setFilter] = useState('all');
   const [sizeGuide, setSizeGuide] = useLocalDraft('size-guide', {
     clothing: [
@@ -108,7 +113,6 @@ export default function AdminExtensions({ tab, isOwner, products = [] }) {
     pushNotice('تم تحديث حالة السجل محلياً فقط؛ لم يتم تنفيذ استرداد أو تعديل مخزون.');
   };
   const printReturnSlip = (item) => { setSelectedReturn(item); window.setTimeout(()=>window.print(),120); };
-
 
   const addInventoryMovement = (e) => { e.preventDefault(); const q=Number(inventoryForm.quantity); if(!inventoryForm.product.trim()||!Number.isInteger(q)||q<=0)return pushNotice('أدخل منتجاً وكمية صحيحة.');setInventoryRows(v=>[{...inventoryForm,quantity:q,id:Date.now(),createdAt:new Date().toISOString()},...v]);setInventoryForm({product:'',movement:'in',quantity:'1',reason:'توريد',date:today,note:''});pushNotice('تم تسجيل حركة مخزون محلية فقط.'); };
   const addPurchasePreview = (e) => { e.preventDefault(); const amount=Number(purchaseForm.originalAmount), rate=purchaseForm.currency==='USD'?Number(purchaseForm.exchangeRate):1, extra=Number(purchaseForm.extraCost||0); if(!purchaseForm.supplier.trim()||!purchaseForm.product.trim()||!Number.isFinite(amount)||amount<=0||!Number.isFinite(rate)||rate<=0||extra<0)return pushNotice('تحقق من المورد والمنتج والمبلغ وسعر الصرف.');const syp=purchaseForm.currency==='USD'?Math.round(amount*rate):Math.round(amount);const row={...purchaseForm,id:Date.now(),originalAmount:amount,exchangeRate:rate,sypAmount:syp,extraCost:extra,totalCost:syp+extra,createdAt:new Date().toISOString()};setPurchaseRows(v=>[row,...v]);setPurchaseForm({supplier:'',product:'',quantity:'1',currency:'SYP',originalAmount:'',exchangeRate:'',extraCost:'0',date:today,reference:'',note:''});pushNotice('تم حفظ سجل شراء محلي مع تثبيت سعر الصرف والمبلغ الأصلي.'); };
