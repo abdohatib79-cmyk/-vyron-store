@@ -176,7 +176,7 @@ export default function App() {
   const [purchases, setPurchases] = useState([]);
   const [stockMovements, setStockMovements] = useState([]);
   const [internalSales, setInternalSales] = useState([]);
-  const [saleForm, setSaleForm] = useState({ product_id: '', quantity: '1', unit_sale_price: '', notes: '' });
+  const [saleForm, setSaleForm] = useState({ product_id: '', quantity: '1', unit_sale_price: '', notes: '', request_key: crypto.randomUUID() });
   const [stockAdjustForm, setStockAdjustForm] = useState({ product_id: '', quantity_change: '', notes: '' });
   const [staffProfiles, setStaffProfiles] = useState([]);
   const [selectedOrder, setSelectedOrder] = useState(null);
@@ -1298,12 +1298,13 @@ export default function App() {
     setSaving(true);
     const { data, error } = await supabase.rpc('create_internal_sale', {
       p_items: [{ product_id: saleForm.product_id, quantity: qty, unit_sale_price: price }],
-      p_notes: saleForm.notes.trim() || null
+      p_notes: saleForm.notes.trim() || null,
+      p_request_key: saleForm.request_key
     });
     if (error) setAdminError(`تعذر تسجيل البيع: ${getErrorMessage(error)}`);
     else {
       setAdminMessage(`تم تسجيل البيع. الإجمالي ${formatPrice(data?.total)} — الربح ${formatPrice(data?.profit)}.`);
-      setSaleForm({ product_id: '', quantity: '1', unit_sale_price: '', notes: '' });
+      setSaleForm({ product_id: '', quantity: '1', unit_sale_price: '', notes: '', request_key: crypto.randomUUID() });
       await loadAdminData();
       await loadStoreData();
     }
