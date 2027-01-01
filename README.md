@@ -84,3 +84,26 @@ This update does not modify Supabase or claim local drafts are shared with custo
 - The storefront displays locally saved outfits and can add all linked products to the cart using each product's current catalog price.
 - Outfit drafts remain browser-local; no Supabase schema or RPC changes were made.
 - Bundle-level promotional pricing, coupon redemption, consent-based automated abandoned-cart reminders, and store-hours enforcement are not represented as live server features. They require secure server-side validation/persistence before real customer orders can rely on them.
+
+
+## Update 13 — financial and partner account integration
+
+- Replaced the local finance draft screen with owner-only Supabase reads and RPC-backed workflows for capital rounds, partner contributions, general expenses, profit distributions, and distribution payments.
+- The finance UI displays SYP amounts and uses the existing database function signatures. `create_general_expense` has a legacy parameter named `p_amount_usd`, but the inspected function stores that value in `amount_syp`; the UI therefore labels and sends SYP only.
+- Added a server-side Cloudflare endpoint at `/api/manage-partner` for owner-authorized partner account creation and activation changes. The endpoint validates the caller's Supabase session and active owner profile before using the Supabase Admin API.
+- The browser never receives or embeds the Supabase service-role key.
+
+### Required Cloudflare secrets
+
+Configure these as server-side Cloudflare environment variables/secrets (never as `VITE_` variables):
+- `SUPABASE_URL`
+- `SUPABASE_SERVICE_ROLE_KEY`
+
+The `profiles.role` column must retain its existing database default of `partner` for newly inserted profiles. The endpoint checks for a profile created by an existing auth trigger before inserting a missing profile. Test account creation on a staging project first.
+
+### Validation boundary
+
+- No SQL, schema, RLS policy, or existing database function was changed.
+- No live Supabase transaction was executed from this build.
+- A full Vite production build still requires installing the project's dependencies and was not available in the editing environment.
+- Finance records are now loaded from Supabase. The other AdminExtensions features remain local drafts unless their section explicitly states otherwise.
